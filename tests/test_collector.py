@@ -1,0 +1,380 @@
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import call, patch
+
+from app import collector
+from app.collector import (
+    auction_count,
+    auction_houses,
+    auction_house_path,
+    backfill_price_history,
+    item_search_results,
+    _item_price_history_rows,
+    normalized_listing_rows,
+    rulesets,
+    save_snapshot,
+    search_items,
+)
+
+
+class IndexTests(unittest.TestCase):
+    def test_extracts_ruleset_and_house_ids(self):
+        self.assertEqual(
+            rulesets({"rulesets": [{"id": 1}, {"id": "2"}]}),
+            [(1, {"id": 1}), (2, {"id": "2"})],
+        )
+        self.assertEqual(
+            auction_houses({"auctions": [{"id": 8, "name": "Alliance"}]}),
+            [(8, {"id": 8, "name": "Alliance"})],
+        )
+
+    def test_rejects_missing_or_invalid_index_entries(self):
+        with self.assertRaises(ValueError):
+            rulesets({})
+        with self.assertRaises(ValueError):
+            auction_houses({"auctions": [{"id": "bad"}]})
+        with self.assertRaises(ValueError):
+            rulesets({"rulesets": []})
+
+    def test_builds_ruleset_auction_paths(self):
+        self.assertEqual(
+            auction_house_path(1),
+            "/data/wow/ruleset/1/auctions/",
+        )
+        self.assertEqual(
+            auction_house_path(1, 8),
+            "/data/wow/ruleset/1/auctions/8",
+        )
+        self.assertEqual(
+            auction_house_path(1, 8, commodities=True),
+            "/data/wow/ruleset/1/auctions/8/commodities",
+        )
+
+
+class AuctionPayloadTests(unittest.TestCase):
+    def test_counts_auctions_and_accepts_empty_house(self):
+        self.assertEqual(auction_count({"auctions": [{"id": 1}]}), 1)
+        self.assertEqual(auction_count({}), 0)
+
+    def test_rejects_invalid_auction_list(self):
+        with self.assertRaises(ValueError):
+            auction_count({"auctions": {}})
+
+    def test_normalizes_auction_and_commodity_prices(self):
+        rows = normalized_listing_rows(
+            {
+                "auctions": [
+                    {
+                        "id": 42,
+                        "item": {"id": 100},
+                        "quantity": 3,
+                        "buyout": 10001,
+                        "bid": 9000,
+                        "time_left": "LONG",
+                    }
+                ]
+            },
+            {
+                "auctions": [
+                    {
+                        "id": 51,
+                        "item": {"id": 200},
+                        "quantity": 4,
+                        "unit_price": 125,
+                    }
+                ]
+            },
+        )
+
+        self.assertEqual(rows[0][:8], ("auction", "42", 100, 3, 10001, 9000, 3333, "LONG"))
+        self.assertEqual(rows[1][:8], ("commodity", "51", 200, 4, 500, None, 125, None))
+
+    def test_rejects_malformed_listing(self):
+        with self.assertRaises(ValueError):
+            normalized_listing_rows(
+                {"auctions": [{"id": 1, "item": {"id": 2}, "quantity": 0}]},
+                {},
+            )
+
+    def test_builds_lowest_price_history_per_item(self):
+        listings = normalized_listing_rows(
+            {
+                "auctions": [
+                    {"id": 1, "item": {"id": 100}, "quantity": 2, "buyout": 600},
+                    {"id": 2, "item": {"id": 100}, "quantity": 1, "buyout": 250},
+                ]
+            },
+            {
+                "auctions": [
+                    {"id": 3, "item": {"id": 200}, "quantity": 4, "unit_price": 50}
+                ]
+            },
+        )
+
+        history = _item_price_history_rows(
+            15,
+            "eu",
+            1,
+            8,
+            "Alliance",
+            datetime(2025, 1, 1, tzinfo=timezone.utc),
+            listings,
+        )
+
+        self.assertEqual(
+            history,
+            [
+                (15, "eu", 1, 8, "Alliance", 100, datetime(2025, 1, 1, tzinfo=timezone.utc), 250, 2, 3),
+                (15, "eu", 1, 8, "Alliance", 200, datetime(2025, 1, 1, tzinfo=timezone.utc), 50, 1, 4),
+            ],
+        )
+
+    def test_parses_localized_item_search_results_and_removes_duplicates(self):
+        self.assertEqual(
+            item_search_results(
+                {
+                    "results": [
+                        {"data": {"id": 100, "name": {"en_GB": "Whimsyfin"}}},
+                        {"data": {"id": 100, "name": {"en_GB": "Whimsyfin"}}},
+                    ]
+                }
+            ),
+            [{"item_id": 100, "name": "Whimsyfin"}],
+        )
+
+    def test_search_items_uses_forever_static_namespace(self):
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"results": [{"data": {"id": 100, "name": "Whimsyfin"}}]}
+
+        class Session:
+            def get(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+                return Response()
+
+        session = Session()
+
+        result = search_items(session, "Whimsyfin", "token")
+
+        self.assertEqual(result, [{"item_id": 100, "name": "Whimsyfin"}])
+        self.assertEqual(
+            session.kwargs["params"],
+            {
+                "namespace": "static-forever-eu",
+                "name.en_GB": "Whimsyfin",
+                "_page": 1,
+            },
+        )
+
+
+class SnapshotPersistenceTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self):
+            self.statements = []
+            self.batches = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement, params=None):
+            self.statements.append((statement, params))
+
+        def fetchone(self):
+            return 15, datetime(2025, 1, 1, tzinfo=timezone.utc)
+
+        def executemany(self, statement, rows):
+            self.batches.append((statement, list(rows)))
+
+    class Connection:
+        def __init__(self):
+            self.fake_cursor = SnapshotPersistenceTests.Cursor()
+            self.commits = 0
+
+        def cursor(self):
+            return self.fake_cursor
+
+        def commit(self):
+            self.commits += 1
+
+    def test_snapshot_insert_keeps_capture_time_and_payload_in_correct_columns(self):
+        connection = self.Connection()
+        auctions = {
+            "auctions": [
+                {
+                    "id": 42,
+                    "item": {"id": 100},
+                    "quantity": 3,
+                    "buyout": 900,
+                }
+            ]
+        }
+
+        counts = save_snapshot(connection, 1, 8, "Alliance", auctions, {})
+
+        self.assertEqual(counts, (1, 0))
+        inserted = connection.fake_cursor.batches[0][1][0]
+        self.assertEqual(inserted[0:5], (15, "eu", 1, 8, "Alliance"))
+        self.assertEqual(inserted[5:13], ("auction", "42", 100, 3, 900, None, 300, None))
+        self.assertEqual(inserted[13], datetime(2025, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(inserted[14].obj["id"], 42)
+        self.assertIn(
+            "DELETE FROM forever_current_listings",
+            connection.fake_cursor.statements[1][0],
+        )
+        self.assertIn(
+            "INSERT INTO forever_item_price_history",
+            connection.fake_cursor.batches[1][0],
+        )
+        self.assertEqual(
+            connection.fake_cursor.batches[1][1][0][7:],
+            (300, 1, 3),
+        )
+        self.assertIn(
+            "SET price_history_recorded = TRUE",
+            connection.fake_cursor.statements[2][0],
+        )
+        self.assertEqual(connection.commits, 1)
+
+
+class PriceHistoryBackfillTests(unittest.TestCase):
+    def test_backfills_history_from_saved_raw_snapshots(self):
+        captured_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        snapshot = (
+            15,
+            "eu",
+            1,
+            8,
+            "Alliance",
+            captured_at,
+            {
+                "auctions": {
+                    "auctions": [
+                        {
+                            "id": 42,
+                            "item": {"id": 100},
+                            "quantity": 2,
+                            "buyout": 600,
+                        }
+                    ]
+                },
+                "commodities": {"auctions": []},
+            },
+        )
+
+        class Connection:
+            def __init__(self):
+                self.pending_snapshots = [snapshot]
+                self.history_rows = []
+                self.commits = 0
+
+            def cursor(self):
+                return Cursor(self)
+
+            def commit(self):
+                self.commits += 1
+
+        class Cursor:
+            def __init__(self, connection):
+                self.connection = connection
+                self.results = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def execute(self, statement, _params=None):
+                if "FROM forever_auction_snapshots" in statement:
+                    self.results = self.connection.pending_snapshots
+                    self.connection.pending_snapshots = []
+
+            def fetchall(self):
+                return self.results
+
+            def executemany(self, _statement, rows):
+                self.connection.history_rows.extend(rows)
+
+        connection = Connection()
+
+        backfill_price_history(connection)
+
+        self.assertEqual(
+            connection.history_rows,
+            [
+                (15, "eu", 1, 8, "Alliance", 100, captured_at, 300, 1, 2)
+            ],
+        )
+        self.assertEqual(connection.commits, 2)
+
+
+class CollectOnceTests(unittest.TestCase):
+    @patch("app.collector.save_snapshot", return_value=(1, 2))
+    @patch("app.collector.fetch_json")
+    @patch("app.collector.get_access_token", return_value="token")
+    def test_saves_ruleset_house_and_commodity_snapshot(
+        self, get_token, fetch, save
+    ):
+        ruleset_index = {"rulesets": [{"id": 1}]}
+        house_index = {
+            "auctions": [{"id": 8, "name": {"en_GB": "Alliance"}}]
+        }
+        auctions = {"auctions": [{"id": 10}]}
+        commodities = {"auctions": [{"id": 11}, {"id": 12}]}
+        fetch.side_effect = [
+            ruleset_index,
+            house_index,
+            auctions,
+            commodities,
+        ]
+        connection = object()
+
+        result = collector.collect_once(object(), connection, object())
+
+        self.assertEqual(result, (1, 0, 1))
+        self.assertEqual(
+            save.call_args_list,
+            [
+                call(
+                    connection,
+                    1,
+                    8,
+                    "Alliance",
+                    auctions,
+                    commodities,
+                )
+            ],
+        )
+
+    @patch("app.collector.save_snapshot", return_value=(1, 1))
+    @patch("app.collector.fetch_json")
+    @patch("app.collector.get_access_token", return_value="token")
+    def test_uses_inline_commodities_when_endpoint_is_unavailable(
+        self, get_token, fetch, save
+    ):
+        auctions = {"auctions": [{"id": 10}], "commodities": [{"id": 11}]}
+        fetch.side_effect = [
+            {"rulesets": [{"id": 1}]},
+            {"auctions": [{"id": 8, "name": "Alliance"}]},
+            auctions,
+            collector.requests.HTTPError("not available"),
+        ]
+
+        result = collector.collect_once(object(), object(), object())
+
+        self.assertEqual(result, (1, 0, 1))
+        self.assertEqual(
+            save.call_args.args[-1],
+            {"auctions": [{"id": 11}]},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

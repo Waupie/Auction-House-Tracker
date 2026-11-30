@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: auction_tracker
+      POSTGRES_USER: auction_tracker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auction_tracker -d auction_tracker"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  collector:
+    build: .
+    restart: unless-stopped
+    environment:
+      BLIZZARD_CLIENT_ID: ${BLIZZARD_CLIENT_ID:?Set BLIZZARD_CLIENT_ID in .env}
+      BLIZZARD_CLIENT_SECRET: ${BLIZZARD_CLIENT_SECRET:?Set BLIZZARD_CLIENT_SECRET in .env}
+      DB_HOST: db
+      DB_NAME: auction_tracker
+      DB_USER: auction_tracker
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-3600}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    restart: unless-stopped
+    command: ["uvicorn", "app.web:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      BLIZZARD_CLIENT_ID: ${BLIZZARD_CLIENT_ID:?Set BLIZZARD_CLIENT_ID in .env}
+      BLIZZARD_CLIENT_SECRET: ${BLIZZARD_CLIENT_SECRET:?Set BLIZZARD_CLIENT_SECRET in .env}
+      DB_HOST: db
+      DB_NAME: auction_tracker
+      DB_USER: auction_tracker
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      collector:
+        condition: service_started
+
+volumes:
+  postgres_data:

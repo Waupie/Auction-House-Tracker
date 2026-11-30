@@ -1,0 +1,127 @@
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app import web
+
+
+class SearchRouteTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self):
+            self.results = []
+
+        def executemany(self, _statement, _rows):
+            pass
+
+        def execute(self, statement, _params):
+            if "forever_item_price_history" in statement:
+                self.results = [
+                    (
+                        100,
+                        1,
+                        8,
+                        "Alliance",
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                        300,
+                        2,
+                        3,
+                    )
+                ]
+            else:
+                self.results = [
+                    (
+                        100,
+                        1,
+                        8,
+                        "Alliance",
+                        "auction",
+                        3,
+                        900,
+                        300,
+                        "LONG",
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    )
+                ]
+
+        def fetchall(self):
+            return self.results
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Connection:
+        def cursor(self):
+            return SearchRouteTests.Cursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web.search_items", return_value=[{"item_id": 100, "name": "Whimsyfin"}])
+    @patch("app.web.get_access_token", return_value="token")
+    @patch("app.web.create_http_session", return_value=Session())
+    @patch("app.web._settings", return_value=object())
+    def test_returns_matching_listings_for_item_search(
+        self, _settings, _session, _token, _items, _connect
+    ):
+        result = web.search("Whimsyfin")
+
+        self.assertEqual(result["query"], "Whimsyfin")
+        self.assertEqual(
+            result["items"],
+            [
+                {
+                    "item_id": 100,
+                    "name": "Whimsyfin",
+                    "listings": [
+                        {
+                            "ruleset_id": 1,
+                            "auction_house_id": 8,
+                            "auction_house_name": "Alliance",
+                            "listing_type": "auction",
+                            "quantity": 3,
+                            "buyout_copper": 900,
+                            "unit_price_copper": 300,
+                            "time_left": "LONG",
+                            "captured_at": "2025-01-01T00:00:00+00:00",
+                        }
+                    ],
+                    "history": [
+                        {
+                            "ruleset_id": 1,
+                            "auction_house_id": 8,
+                            "auction_house_name": "Alliance",
+                            "captured_at": "2025-01-01T00:00:00+00:00",
+                            "min_unit_price_copper": 300,
+                            "listing_count": 2,
+                            "quantity_available": 3,
+                        }
+                    ],
+                }
+            ],
+        )
+
+    def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
+        with self.assertRaises(HTTPException) as raised:
+            web.search("  ")
+
+        self.assertEqual(raised.exception.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

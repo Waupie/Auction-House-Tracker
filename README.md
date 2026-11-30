@@ -1,0 +1,71 @@
+# WoW Auction House Tracker
+
+A small app for collecting and searching the **EU WoW Forever** Auction House.
+It uses Blizzard's Game Data API and saves the auction and commodity JSON
+responses for each ruleset and auction house to PostgreSQL after every polling
+cycle. A web page looks up item names and displays matching current listings.
+
+Blizzard provides periodic auction snapshots, not a real-time stream. The
+default is one poll per hour; the delay is configurable. Each poll discovers
+the current EU rulesets and auction houses, then fetches each house sequentially.
+
+## Run with Docker Compose
+
+1. Register an API client in the [Blizzard Developer Portal](https://develop.battle.net/access/clients).
+2. Copy `.env.example` to `.env` and set the client ID, client secret, and a
+   strong PostgreSQL password.
+3. Start the database, collector, and search page:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+4. Open [http://localhost:8000](http://localhost:8000) to search by item name.
+   The page shows buyout prices from the latest collected snapshot; it does not
+   show completed sale prices or live updates.
+
+5. Follow collection progress:
+
+   ```sh
+   docker compose logs -f collector
+   ```
+
+PostgreSQL data is kept in the `postgres_data` Docker volume across restarts.
+The database is not published to the host by default.
+
+## Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `BLIZZARD_CLIENT_ID` | — | Blizzard API client ID |
+| `BLIZZARD_CLIENT_SECRET` | — | Blizzard API client secret |
+| `POSTGRES_PASSWORD` | — | Password for the PostgreSQL service |
+| `POLL_INTERVAL_SECONDS` | `3600` | Delay after each poll completes |
+| `LOG_LEVEL` | `INFO` | Python logging level |
+
+## Stored data
+
+Each row in `forever_auction_snapshots` contains the region (`eu`), ruleset ID,
+auction house ID and name, capture timestamp, auction and commodity counts, and
+the full API responses in `payload`. Keeping full snapshots is storage-intensive:
+database size grows with the number of rulesets, listings, and polling cycles.
+
+`forever_current_listings` contains normalized auction and commodity listings
+for the latest successful snapshot of each ruleset and auction house. The
+collector replaces these rows when it saves a new snapshot, while historical
+JSON snapshots remain intact. `forever_items` caches item IDs and names
+returned by Blizzard's item search API.
+
+`forever_item_price_history` stores the lowest available unit price per item in
+each saved house snapshot, along with listing count and available quantity.
+Auction prices use buyouts; commodities use their unit prices. The search page
+charts the latest 720 observations per item, ruleset, and house.
+On startup, the collector backfills the history table from retained snapshots
+that predate this feature. These are observed listing prices, not completed
+sale prices.
+
+## Run tests
+
+```sh
+python -m unittest discover -s tests
+```
