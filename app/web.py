@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from app.collector import (
+    PVP_ALLIANCE_AUCTION_HOUSE_ID,
     PVP_RULESET_ID,
     Settings,
     create_http_session,
@@ -94,13 +95,19 @@ def search(q: str = Query(min_length=2, max_length=80)):
                     FROM forever_current_listings
                     WHERE item_id = ANY(%s)
                       AND ruleset_id = %s
+                      AND auction_house_id = %s
                       AND auction_house_name ILIKE %s
                       AND unit_price_copper IS NOT NULL
                       AND unit_price_copper > 0
                     ORDER BY item_id, unit_price_copper, captured_at DESC
                     LIMIT 500
                     """,
-                    (item_ids, PVP_RULESET_ID, "Alliance%"),
+                    (
+                        item_ids,
+                        PVP_RULESET_ID,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+                        "Alliance%",
+                    ),
                 )
                 for row in cursor.fetchall():
                     (
@@ -135,6 +142,7 @@ def search(q: str = Query(min_length=2, max_length=80)):
                         FROM forever_item_price_history
                         WHERE item_id = ANY(%s)
                           AND ruleset_id = %s
+                          AND auction_house_id = %s
                           AND auction_house_name ILIKE %s
                     )
                     SELECT points.item_id, points.ruleset_id,
@@ -162,7 +170,13 @@ def search(q: str = Query(min_length=2, max_length=80)):
                     ORDER BY points.item_id, points.ruleset_id,
                              points.auction_house_id, points.captured_at
                     """,
-                    (item_ids, PVP_RULESET_ID, "Alliance%", "Alliance%"),
+                    (
+                        item_ids,
+                        PVP_RULESET_ID,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+                        "Alliance%",
+                        "Alliance%",
+                    ),
                 )
                 for row in cursor.fetchall():
                     (

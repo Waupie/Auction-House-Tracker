@@ -97,7 +97,7 @@
         const series = element("div", "", "series");
         series.append(element(
           "h4",
-          `${points[0].auction_house_name} - Ruleset ${points[0].ruleset_id}`
+          `${points[0].auction_house_name} - House ${points[0].auction_house_id} - Ruleset ${points[0].ruleset_id}`
         ));
 
         const chart = document.createElementNS(svgNamespace, "svg");

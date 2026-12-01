@@ -322,9 +322,12 @@ class CollectOnceTests(unittest.TestCase):
     def test_saves_ruleset_house_and_commodity_snapshot(
         self, get_token, fetch, save
     ):
-        ruleset_index = {"rulesets": [{"id": 1}]}
+        ruleset_index = {"rulesets": [{"id": 1}, {"id": 2}]}
         house_index = {
-            "auctions": [{"id": 8, "name": {"en_GB": "Alliance"}}]
+            "auctions": [
+                {"id": 110, "name": {"en_GB": "Alliance Auction House"}},
+                {"id": 111, "name": {"en_GB": "Alliance Auction House"}},
+            ]
         }
         auctions = {"auctions": [{"id": 10}]}
         commodities = {"auctions": [{"id": 11}, {"id": 12}]}
@@ -345,13 +348,14 @@ class CollectOnceTests(unittest.TestCase):
                 call(
                     connection,
                     1,
-                    8,
-                    "Alliance",
+                    110,
+                    "Alliance Auction House",
                     auctions,
                     commodities,
                 )
             ],
         )
+        self.assertEqual(fetch.call_count, 4)
 
     @patch("app.collector.save_snapshot", return_value=(1, 1))
     @patch("app.collector.fetch_json")
@@ -362,7 +366,12 @@ class CollectOnceTests(unittest.TestCase):
         auctions = {"auctions": [{"id": 10}], "commodities": [{"id": 11}]}
         fetch.side_effect = [
             {"rulesets": [{"id": 1}]},
-            {"auctions": [{"id": 8, "name": "Alliance"}]},
+            {
+                "auctions": [
+                    {"id": 110, "name": "Alliance Auction House"},
+                    {"id": 111, "name": "Alliance Auction House"},
+                ]
+            },
             auctions,
             collector.requests.HTTPError("not available"),
         ]
