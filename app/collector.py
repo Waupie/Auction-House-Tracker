@@ -16,6 +16,8 @@ OAUTH_URL = "https://oauth.battle.net/token"
 NAMESPACE = "dynamic-forever-{}".format(REGION)
 LOCALE = "en_GB"
 DEFAULT_POLL_INTERVAL_SECONDS = 3600
+PVP_RULESET_ID = 1
+PVP_ALLIANCE_AUCTION_HOUSE_ID = 110
 
 logger = logging.getLogger("auction_collector")
 _TOKEN_CACHE = {"client_id": None, "token": None, "expires_at": 0}
@@ -620,6 +622,8 @@ def collect_once(session, connection, settings):
     attempted = 0
 
     for ruleset_id, _ in ruleset_entries:
+        if ruleset_id != PVP_RULESET_ID:
+            continue
         try:
             house_index = fetch_json(
                 session, auction_house_path(ruleset_id), token
@@ -634,7 +638,22 @@ def collect_once(session, connection, settings):
             )
             continue
 
+        if not any(
+            house_id == PVP_ALLIANCE_AUCTION_HOUSE_ID
+            for house_id, _ in houses
+        ):
+            attempted += 1
+            failed += 1
+            logger.error(
+                "PvP ruleset %s did not include Alliance auction house %s.",
+                ruleset_id,
+                PVP_ALLIANCE_AUCTION_HOUSE_ID,
+            )
+            continue
+
         for house_id, house_entry in houses:
+            if house_id != PVP_ALLIANCE_AUCTION_HOUSE_ID:
+                continue
             attempted += 1
             name = _house_name(house_entry)
             try:
@@ -707,8 +726,8 @@ def main():
     ) as connection:
         initialize_database(connection)
         logger.info(
-            "Starting EU WoW Forever auction collection; polling every %s "
-            "seconds.",
+            "Starting EU WoW Forever PvP Alliance auction collection; "
+            "polling every %s seconds.",
             settings.poll_interval_seconds,
         )
         while True:

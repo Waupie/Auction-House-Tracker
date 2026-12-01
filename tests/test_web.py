@@ -5,23 +5,26 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app import web
+from app.collector import PVP_ALLIANCE_AUCTION_HOUSE_ID
 
 
 class SearchRouteTests(unittest.TestCase):
     class Cursor:
-        def __init__(self):
+        def __init__(self, connection):
+            self.connection = connection
             self.results = []
 
         def executemany(self, _statement, _rows):
             pass
 
         def execute(self, statement, _params):
+            self.connection.statements.append((statement, _params))
             if "forever_item_price_history" in statement:
                 self.results = [
                     (
                         100,
                         1,
-                        8,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
                         "Alliance",
                         datetime(2025, 1, 1, tzinfo=timezone.utc),
                         300,
@@ -34,7 +37,7 @@ class SearchRouteTests(unittest.TestCase):
                     (
                         100,
                         1,
-                        8,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
                         "Alliance",
                         "auction",
                         3,
@@ -55,8 +58,11 @@ class SearchRouteTests(unittest.TestCase):
             return False
 
     class Connection:
+        def __init__(self):
+            self.statements = []
+
         def cursor(self):
-            return SearchRouteTests.Cursor()
+            return SearchRouteTests.Cursor(self)
 
         def __enter__(self):
             return self
@@ -91,7 +97,7 @@ class SearchRouteTests(unittest.TestCase):
                     "listings": [
                         {
                             "ruleset_id": 1,
-                            "auction_house_id": 8,
+                            "auction_house_id": PVP_ALLIANCE_AUCTION_HOUSE_ID,
                             "auction_house_name": "Alliance",
                             "listing_type": "auction",
                             "quantity": 3,
@@ -104,7 +110,7 @@ class SearchRouteTests(unittest.TestCase):
                     "history": [
                         {
                             "ruleset_id": 1,
-                            "auction_house_id": 8,
+                            "auction_house_id": PVP_ALLIANCE_AUCTION_HOUSE_ID,
                             "auction_house_name": "Alliance",
                             "captured_at": "2025-01-01T00:00:00+00:00",
                             "min_unit_price_copper": 300,
@@ -114,6 +120,18 @@ class SearchRouteTests(unittest.TestCase):
                     ],
                 }
             ],
+        )
+        current_query, current_params = _connect.return_value.statements[0]
+        history_query, history_params = _connect.return_value.statements[1]
+        self.assertIn("DISTINCT ON (item_id)", current_query)
+        self.assertEqual(
+            current_params,
+            ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
+        )
+        self.assertIn("auction_house_name ILIKE", history_query)
+        self.assertEqual(
+            history_params,
+            ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", "Alliance%"),
         )
 
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
