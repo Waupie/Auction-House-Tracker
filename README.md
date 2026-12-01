@@ -3,7 +3,9 @@
 A small app for collecting and searching the **EU WoW Forever** Auction House.
 It uses Blizzard's Game Data API and saves the auction and commodity JSON
 responses for each ruleset and auction house to PostgreSQL after every polling
-cycle. A web page looks up item names and displays matching current listings.
+cycle. A web page looks up item names and displays the cheapest current
+Alliance Auction House listing on PvP ruleset 1 (not Roleplay PvP), plus its
+price history.
 
 Blizzard provides periodic auction snapshots, not a real-time stream. The
 default is one poll per hour; the delay is configurable. Each poll discovers

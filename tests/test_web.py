@@ -9,13 +9,15 @@ from app import web
 
 class SearchRouteTests(unittest.TestCase):
     class Cursor:
-        def __init__(self):
+        def __init__(self, connection):
+            self.connection = connection
             self.results = []
 
         def executemany(self, _statement, _rows):
             pass
 
         def execute(self, statement, _params):
+            self.connection.statements.append((statement, _params))
             if "forever_item_price_history" in statement:
                 self.results = [
                     (
@@ -55,8 +57,11 @@ class SearchRouteTests(unittest.TestCase):
             return False
 
     class Connection:
+        def __init__(self):
+            self.statements = []
+
         def cursor(self):
-            return SearchRouteTests.Cursor()
+            return SearchRouteTests.Cursor(self)
 
         def __enter__(self):
             return self
@@ -115,6 +120,12 @@ class SearchRouteTests(unittest.TestCase):
                 }
             ],
         )
+        current_query, current_params = _connect.return_value.statements[0]
+        history_query, history_params = _connect.return_value.statements[1]
+        self.assertIn("DISTINCT ON (item_id)", current_query)
+        self.assertEqual(current_params, ([100], 1, "Alliance%"))
+        self.assertIn("auction_house_name ILIKE", history_query)
+        self.assertEqual(history_params, ([100], 1, "Alliance%", "Alliance%"))
 
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
         with self.assertRaises(HTTPException) as raised:

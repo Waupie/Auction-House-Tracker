@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from app.collector import (
+    PVP_RULESET_ID,
     Settings,
     create_http_session,
     get_access_token,
@@ -59,7 +60,7 @@ def search(q: str = Query(min_length=2, max_length=80)):
             token = get_access_token(session, settings)
             items = search_items(session, query, token)
     except (requests.RequestException, ValueError) as error:
-        logger.exception("Could not search Blizzard's Forever item catalog.")
+        logger.exception("Could not search Blizzard's item catalog.")
         raise HTTPException(
             status_code=502,
             detail="Blizzard item search failed. Check the web service logs.",
@@ -85,18 +86,21 @@ def search(q: str = Query(min_length=2, max_length=80)):
                 )
                 cursor.execute(
                     """
-                    SELECT item_id, ruleset_id, auction_house_id,
+                    SELECT DISTINCT ON (item_id)
+                           item_id, ruleset_id, auction_house_id,
                            auction_house_name, listing_type, quantity,
                            buyout_copper, unit_price_copper, time_left,
                            captured_at
                     FROM forever_current_listings
                     WHERE item_id = ANY(%s)
+                      AND ruleset_id = %s
+                      AND auction_house_name ILIKE %s
                       AND unit_price_copper IS NOT NULL
                       AND unit_price_copper > 0
-                    ORDER BY unit_price_copper, ruleset_id, auction_house_id
+                    ORDER BY item_id, unit_price_copper, captured_at DESC
                     LIMIT 500
                     """,
-                    (item_ids,),
+                    (item_ids, PVP_RULESET_ID, "Alliance%"),
                 )
                 for row in cursor.fetchall():
                     (
@@ -130,6 +134,8 @@ def search(q: str = Query(min_length=2, max_length=80)):
                         SELECT DISTINCT item_id, ruleset_id, auction_house_id
                         FROM forever_item_price_history
                         WHERE item_id = ANY(%s)
+                          AND ruleset_id = %s
+                          AND auction_house_name ILIKE %s
                     )
                     SELECT points.item_id, points.ruleset_id,
                            points.auction_house_id, points.auction_house_name,
@@ -149,13 +155,14 @@ def search(q: str = Query(min_length=2, max_length=80)):
                           AND history.ruleset_id = history_series.ruleset_id
                           AND history.auction_house_id =
                               history_series.auction_house_id
+                          AND history.auction_house_name ILIKE %s
                         ORDER BY history.captured_at DESC
                         LIMIT 720
                     ) AS points
                     ORDER BY points.item_id, points.ruleset_id,
                              points.auction_house_id, points.captured_at
                     """,
-                    (item_ids,),
+                    (item_ids, PVP_RULESET_ID, "Alliance%", "Alliance%"),
                 )
                 for row in cursor.fetchall():
                     (

@@ -16,6 +16,7 @@ OAUTH_URL = "https://oauth.battle.net/token"
 NAMESPACE = "dynamic-forever-{}".format(REGION)
 LOCALE = "en_GB"
 DEFAULT_POLL_INTERVAL_SECONDS = 3600
+PVP_RULESET_ID = 1
 
 logger = logging.getLogger("auction_collector")
 _TOKEN_CACHE = {"client_id": None, "token": None, "expires_at": 0}

@@ -29,6 +29,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.db_ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
 
   web:
     build: .
@@ -47,7 +53,7 @@ services:
       db:
         condition: service_healthy
       collector:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres_data:

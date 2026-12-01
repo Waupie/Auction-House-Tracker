@@ -46,7 +46,7 @@
 <body>
   <main>
     <h1>WoW Forever Auction Search</h1>
-    <p class="muted">Prices from the latest collected EU auction-house snapshot.</p>
+    <p class="muted">Cheapest listings and price history for the Alliance Auction House on the PvP ruleset.</p>
     <form id="search-form">
       <input id="query" type="search" minlength="2" maxlength="80"
              placeholder="Search an item, e.g. Whimsyfin" required>
@@ -193,13 +193,13 @@
         section.append(heading);
 
         if (!item.listings.length) {
-          section.append(element("p", "No buyout listings in the latest collected snapshot.", "empty"));
+          section.append(element("p", "No Alliance listings on the PvP ruleset in the latest snapshot.", "empty"));
         } else {
           const wrapper = element("div", "", "table-wrap");
           const table = document.createElement("table");
           const head = document.createElement("thead");
           const header = document.createElement("tr");
-          for (const title of ["Price per item", "Stack", "Auction house", "Ruleset", "Type", "Snapshot"]) {
+          for (const title of ["Cheapest unit price", "Stack", "Total buyout", "Snapshot"]) {
             header.append(element("th", title));
           }
           head.append(header);
@@ -210,9 +210,7 @@
             const row = document.createElement("tr");
             row.append(element("td", gold(listing.unit_price_copper), "price"));
             row.append(element("td", String(listing.quantity)));
-            row.append(element("td", listing.auction_house_name));
-            row.append(element("td", String(listing.ruleset_id)));
-            row.append(element("td", listing.listing_type));
+            row.append(element("td", gold(listing.buyout_copper), "price"));
             row.append(element("td", new Date(listing.captured_at).toLocaleString()));
             body.append(row);
           }
