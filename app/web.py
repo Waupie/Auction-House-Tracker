@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.blizzard import (
     create_http_session,
     get_access_token,
+    item_icon_url,
     search_items,
 )
 from app.config import (
@@ -65,6 +66,18 @@ def search(q: str = Query(min_length=2, max_length=80)):
         with create_http_session() as session:
             token = get_access_token(session, settings)
             items = search_items(session, query, token)
+            for item in items:
+                try:
+                    item["image_url"] = item_icon_url(
+                        session, item["item_id"], token
+                    )
+                except (requests.RequestException, ValueError):
+                    logger.warning(
+                        "Could not retrieve an icon for item %s.",
+                        item["item_id"],
+                        exc_info=True,
+                    )
+                    item["image_url"] = None
     except (requests.RequestException, ValueError) as error:
         logger.exception("Could not search Blizzard's item catalog.")
         raise HTTPException(
@@ -142,44 +155,21 @@ def search(q: str = Query(min_length=2, max_length=80)):
                     )
                 cursor.execute(
                     """
-                    WITH history_series AS (
-                        SELECT DISTINCT item_id, ruleset_id, auction_house_id
+                        SELECT item_id, ruleset_id, auction_house_id,
+                               auction_house_name, captured_at,
+                               min_unit_price_copper, listing_count,
+                               quantity_available
                         FROM forever_item_price_history
                         WHERE item_id = ANY(%s)
                           AND ruleset_id = %s
                           AND auction_house_id = %s
                           AND auction_house_name ILIKE %s
-                    )
-                    SELECT points.item_id, points.ruleset_id,
-                           points.auction_house_id, points.auction_house_name,
-                           points.captured_at, points.min_unit_price_copper,
-                           points.listing_count, points.quantity_available
-                    FROM history_series
-                    CROSS JOIN LATERAL (
-                        SELECT history.item_id, history.ruleset_id,
-                               history.auction_house_id,
-                               history.auction_house_name,
-                               history.captured_at,
-                               history.min_unit_price_copper,
-                               history.listing_count,
-                               history.quantity_available
-                        FROM forever_item_price_history AS history
-                        WHERE history.item_id = history_series.item_id
-                          AND history.ruleset_id = history_series.ruleset_id
-                          AND history.auction_house_id =
-                              history_series.auction_house_id
-                          AND history.auction_house_name ILIKE %s
-                        ORDER BY history.captured_at DESC
-                        LIMIT 720
-                    ) AS points
-                    ORDER BY points.item_id, points.ruleset_id,
-                             points.auction_house_id, points.captured_at
+                        ORDER BY item_id, ruleset_id, auction_house_id, captured_at
                     """,
                     (
                         item_ids,
                         PVP_RULESET_ID,
                         PVP_ALLIANCE_AUCTION_HOUSE_ID,
-                        "Alliance%",
                         "Alliance%",
                     ),
                 )
@@ -218,6 +208,7 @@ def search(q: str = Query(min_length=2, max_length=80)):
             {
                 "item_id": item["item_id"],
                 "name": item["name"],
+                "image_url": item["image_url"],
                 "listings": listings_by_item[item["item_id"]],
                 "history": history_by_item[item["item_id"]],
             }

@@ -10,6 +10,7 @@ from app.config import REGION
 API_BASE_URL = "https://{}.api.blizzard.com".format(REGION)
 OAUTH_URL = "https://oauth.battle.net/token"
 NAMESPACE = "dynamic-forever-{}".format(REGION)
+STATIC_NAMESPACE = "static-forever-{}".format(REGION)
 LOCALE = "en_GB"
 _TOKEN_CACHE = {"client_id": None, "token": None, "expires_at": 0}
 
@@ -135,12 +136,36 @@ def item_search_results(payload):
     return [{"item_id": item_id, "name": name} for item_id, name in items.items()]
 
 
+def item_icon_url(session, item_id, token):
+    response = session.get(
+        API_BASE_URL + "/data/wow/media/item/{}".format(item_id),
+        headers={"Authorization": "Bearer " + token},
+        params={"namespace": STATIC_NAMESPACE},
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("Blizzard item media response was not an object.")
+
+    assets = payload.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError("Blizzard item media response has no assets list.")
+    for asset in assets:
+        if isinstance(asset, dict) and asset.get("key") == "icon":
+            value = asset.get("value")
+            if not isinstance(value, str) or not value.startswith("https://"):
+                raise ValueError("Blizzard item media response has an invalid icon URL.")
+            return value
+    return None
+
+
 def search_items(session, query, token):
     response = session.get(
         API_BASE_URL + "/data/wow/search/item",
         headers={"Authorization": "Bearer " + token},
         params={
-            "namespace": "static-forever-{}".format(REGION),
+            "namespace": STATIC_NAMESPACE,
             "name.{}".format(LOCALE): query,
             "_page": 1,
         },

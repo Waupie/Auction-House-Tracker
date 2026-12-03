@@ -3,6 +3,14 @@ const input = document.querySelector("#query");
 const button = document.querySelector("#submit");
 const status = document.querySelector("#status");
 const results = document.querySelector("#results");
+const historyRanges = [
+  { id: "24h", label: "24 hours", duration: 24 * 60 * 60 * 1000 },
+  { id: "7d", label: "7 days", duration: 7 * 24 * 60 * 60 * 1000 },
+  { id: "1m", label: "1 month", duration: 30 * 24 * 60 * 60 * 1000 },
+  { id: "3m", label: "3 months", duration: 90 * 24 * 60 * 60 * 1000 },
+  { id: "1y", label: "1 year", duration: 365 * 24 * 60 * 60 * 1000 },
+  { id: "all", label: "All time", duration: null }
+];
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -18,7 +26,22 @@ function gold(copper) {
   return `${goldCoins}g ${silverCoins}s ${copperCoins}c`;
 }
 
-function renderHistory(item, section) {
+function renderRangeButtons(item, section, selectedRange) {
+  const controls = element("div", "", "chart-ranges");
+  for (const range of historyRanges) {
+    const control = element("button", range.label);
+    control.type = "button";
+    control.setAttribute("aria-pressed", String(range.id === selectedRange));
+    control.addEventListener("click", () => renderHistory(item, section, range.id));
+    controls.append(control);
+  }
+  return controls;
+}
+
+function renderHistory(item, section, selectedRange = "all") {
+  const previousWrapper = section.querySelector(".history");
+  if (previousWrapper) previousWrapper.remove();
+
   const wrapper = element("div", "", "history");
   wrapper.append(element("h3", "Price history (lowest unit price)"));
   if (!item.history.length) {
@@ -35,12 +58,23 @@ function renderHistory(item, section) {
   }
 
   const svgNamespace = "http://www.w3.org/2000/svg";
-  for (const points of groups.values()) {
+  const range = historyRanges.find(option => option.id === selectedRange);
+  const cutoff = range.duration === null ? null : Date.now() - range.duration;
+  for (const allPoints of groups.values()) {
+    const points = allPoints.filter(point =>
+      cutoff === null || new Date(point.captured_at).getTime() >= cutoff
+    );
     const series = element("div", "", "series");
     series.append(element(
       "h4",
-      `${points[0].auction_house_name} - House ${points[0].auction_house_id} - Ruleset ${points[0].ruleset_id}`
+      `${allPoints[0].auction_house_name} - House ${allPoints[0].auction_house_id} - Ruleset ${allPoints[0].ruleset_id}`
     ));
+    if (!points.length) {
+      series.append(element("p", "No snapshots were collected in this period.", "empty"));
+      series.append(renderRangeButtons(item, section, selectedRange));
+      wrapper.append(series);
+      continue;
+    }
 
     const chart = document.createElementNS(svgNamespace, "svg");
     chart.setAttribute("class", "chart");
@@ -57,8 +91,8 @@ function renderHistory(item, section) {
     const bottom = 178;
     const prices = points.map(point => point.min_unit_price_copper);
     const timestamps = points.map(point => new Date(point.captured_at).getTime());
-    const minimum = Math.min(...prices);
-    const maximum = Math.max(...prices);
+    const minimum = prices.reduce((lowest, price) => Math.min(lowest, price), Infinity);
+    const maximum = prices.reduce((highest, price) => Math.max(highest, price), -Infinity);
     const padding = Math.max((maximum - minimum) * 0.08, maximum * 0.02, 1);
     const low = Math.max(0, minimum - padding);
     const high = maximum + padding;
@@ -98,6 +132,18 @@ function renderHistory(item, section) {
     line.setAttribute("stroke", "#d7a84a");
     line.setAttribute("stroke-width", "2.5");
     chart.append(line);
+
+    for (const [index, point] of coordinates.entries()) {
+      const marker = document.createElementNS(svgNamespace, "circle");
+      marker.setAttribute("cx", String(point.x));
+      marker.setAttribute("cy", String(point.y));
+      marker.setAttribute("r", "3");
+      marker.setAttribute("class", "chart-point");
+      const title = document.createElementNS(svgNamespace, "title");
+      title.textContent = `${new Date(timestamps[index]).toLocaleString()} - ${gold(prices[index])}`;
+      marker.append(title);
+      chart.append(marker);
+    }
 
     const hoverArea = document.createElementNS(svgNamespace, "rect");
     hoverArea.setAttribute("x", String(left));
@@ -152,31 +198,19 @@ function renderHistory(item, section) {
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       const chartPoint = pointer.matrixTransform(screenTransform.inverse());
-      const hoverX = timeSpan
-        ? Math.max(left, Math.min(right, chartPoint.x))
-        : coordinates[0].x;
-      let hoverY = coordinates[0].y;
-      let hoverPrice = prices[0];
-
-      for (let index = 0; index < coordinates.length - 1; index += 1) {
-        const start = coordinates[index];
-        const end = coordinates[index + 1];
-        if (hoverX <= end.x) {
-          const segmentWidth = end.x - start.x;
-          const progress = segmentWidth
-            ? (hoverX - start.x) / segmentWidth
-            : 0;
-          hoverY = start.y + (end.y - start.y) * progress;
-          hoverPrice = prices[index] + (prices[index + 1] - prices[index]) * progress;
-          break;
+      let nearestIndex = 0;
+      for (let index = 1; index < coordinates.length; index += 1) {
+        if (
+          Math.abs(coordinates[index].x - chartPoint.x) <
+          Math.abs(coordinates[nearestIndex].x - chartPoint.x)
+        ) {
+          nearestIndex = index;
         }
-        hoverY = end.y;
-        hoverPrice = prices[index + 1];
       }
-
-      const timestamp = timeSpan
-        ? firstTime + ((hoverX - left) / (right - left)) * timeSpan
-        : firstTime;
+      const hoverX = coordinates[nearestIndex].x;
+      const hoverY = coordinates[nearestIndex].y;
+      const hoverPrice = prices[nearestIndex];
+      const timestamp = timestamps[nearestIndex];
       const desiredTooltipX = hoverX > (left + right) / 2
         ? hoverX - tooltipWidth - 12
         : hoverX + 12;
@@ -212,12 +246,13 @@ function renderHistory(item, section) {
       chart.append(label);
     }
     series.append(chart);
+    series.append(renderRangeButtons(item, section, selectedRange));
     wrapper.append(series);
   }
 
   wrapper.append(element(
     "p",
-    "Each point is one saved auction-house snapshot; charts show up to the latest 720 observations per house.",
+    "Each point is one saved snapshot. Choose a rolling time range; All time includes every saved observation.",
     "muted"
   ));
   section.append(wrapper);
@@ -237,9 +272,20 @@ function render(data) {
   );
   for (const item of items) {
     const section = element("section", "", "item");
+    const itemHeader = element("div", "", "item-header");
+    if (item.image_url) {
+      const image = document.createElement("img");
+      image.className = "item-icon";
+      image.src = item.image_url;
+      image.alt = `${item.name} icon`;
+      image.loading = "lazy";
+      image.addEventListener("error", () => image.remove(), { once: true });
+      itemHeader.append(image);
+    }
     const heading = element("h2", `${item.name} `);
     heading.append(element("span", `Item ID ${item.item_id}`, "item-id"));
-    section.append(heading);
+    itemHeader.append(heading);
+    section.append(itemHeader);
 
     if (!item.listings.length) {
       section.append(element("p", "No Alliance listings on the PvP ruleset in the latest snapshot.", "empty"));

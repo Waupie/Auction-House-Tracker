@@ -6,6 +6,7 @@ from app import collector
 from app.blizzard import (
     auction_houses,
     auction_house_path,
+    item_icon_url,
     item_search_results,
     rulesets,
     search_items,
@@ -171,6 +172,55 @@ class AuctionPayloadTests(unittest.TestCase):
                 "_page": 1,
             },
         )
+
+    def test_fetches_item_icon_from_forever_static_namespace(self):
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "assets": [
+                        {
+                            "key": "icon",
+                            "value": "https://render.worldofwarcraft.com/eu/icons/56/item.jpg",
+                        }
+                    ]
+                }
+
+        class Session:
+            def get(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+                return Response()
+
+        session = Session()
+
+        self.assertEqual(
+            item_icon_url(session, 100, "token"),
+            "https://render.worldofwarcraft.com/eu/icons/56/item.jpg",
+        )
+        self.assertEqual(
+            session.args,
+            ("https://eu.api.blizzard.com/data/wow/media/item/100",),
+        )
+        self.assertEqual(
+            session.kwargs["params"], {"namespace": "static-forever-eu"}
+        )
+
+    def test_item_icon_url_returns_none_when_media_has_no_icon(self):
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"assets": []}
+
+        class Session:
+            def get(self, *_args, **_kwargs):
+                return Response()
+
+        self.assertIsNone(item_icon_url(Session(), 100, "token"))
 
 
 class SnapshotPersistenceTests(unittest.TestCase):

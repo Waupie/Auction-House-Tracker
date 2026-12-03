@@ -18,7 +18,9 @@ input { background: #1b1f27; color: inherit; flex: 1; min-width: 0; }
 button { background: #d7a84a; border: 0; color: #151515; cursor: pointer; font-weight: 700; }
 button:disabled { cursor: wait; opacity: .7; }
 .item { background: #1a1d24; border: 1px solid #333845; border-radius: .7rem; margin: 1rem 0; overflow: hidden; }
-.item h2 { font-size: 1.1rem; margin: 0; padding: 1rem; }
+.item-header { align-items: center; display: flex; gap: .75rem; padding: 1rem; }
+.item-header h2 { font-size: 1.1rem; margin: 0; }
+.item-icon { background: #111318; border: 1px solid #444a58; border-radius: .4rem; flex: 0 0 48px; height: 48px; object-fit: contain; width: 48px; }
 .item-id { color: #a7adbb; font-size: .85rem; font-weight: 400; }
 .empty { color: #a7adbb; padding: 0 1rem 1rem; }
 .history { border-top: 1px solid #333845; padding: 0 1rem 1rem; }
@@ -26,7 +28,11 @@ button:disabled { cursor: wait; opacity: .7; }
 .series { margin-top: 1rem; }
 .series h4 { color: #bdc3cf; font-size: .9rem; margin: .5rem 0; }
 .chart { cursor: crosshair; display: block; height: auto; max-width: 100%; }
+.chart-ranges { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .5rem; }
+.chart-ranges button { background: #242833; border: 1px solid #444a58; color: #e8eaf0; font-size: .85rem; padding: .45rem .65rem; }
+.chart-ranges button[aria-pressed="true"] { background: #d7a84a; border-color: #d7a84a; color: #151515; }
 .chart-label { fill: #a7adbb; font-size: 12px; }
+.chart-point { fill: #f0c768; stroke: #242833; stroke-width: 1; }
 .chart-tooltip { fill: #e8eaf0; font-size: 12px; }
 .chart-tooltip-price { fill: #f0c768; font-size: 12px; font-weight: 700; }
 .chart-grid { stroke: #414653; stroke-width: 1; }

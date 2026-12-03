@@ -65,11 +65,14 @@ for the latest successful snapshot of each ruleset and auction house. The
 collector replaces these rows when it saves a new snapshot, while historical
 JSON snapshots remain intact. `forever_items` caches item IDs and names
 returned by Blizzard's item search API.
+Item icons are fetched from Blizzard's item-media API during search; an
+unavailable icon does not prevent price results from loading.
 
 `forever_item_price_history` stores the lowest available unit price per item in
 each saved house snapshot, along with listing count and available quantity.
 Auction prices use buyouts; commodities use their unit prices. The search page
-charts the latest 720 observations per item, ruleset, and house.
+charts all stored observations per item, ruleset, and house, with rolling
+24-hour, 7-day, 30-day, 90-day, 365-day, and all-time views.
 On startup, the collector backfills the history table from retained snapshots
 that predate this feature. These are observed listing prices, not completed
 sale prices.

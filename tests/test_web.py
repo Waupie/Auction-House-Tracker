@@ -79,11 +79,15 @@ class SearchRouteTests(unittest.TestCase):
 
     @patch("app.web._connect", return_value=Connection())
     @patch("app.web.search_items", return_value=[{"item_id": 100, "name": "Whimsyfin"}])
+    @patch(
+        "app.web.item_icon_url",
+        return_value="https://render.worldofwarcraft.com/eu/icons/56/item.jpg",
+    )
     @patch("app.web.get_access_token", return_value="token")
     @patch("app.web.create_http_session", return_value=Session())
     @patch("app.web._settings", return_value=object())
     def test_returns_matching_listings_for_item_search(
-        self, _settings, _session, _token, _items, _connect
+        self, _settings, _session, _token, _items, _icon, _connect
     ):
         result = web.search("Whimsyfin")
 
@@ -94,6 +98,7 @@ class SearchRouteTests(unittest.TestCase):
                 {
                     "item_id": 100,
                     "name": "Whimsyfin",
+                    "image_url": "https://render.worldofwarcraft.com/eu/icons/56/item.jpg",
                     "listings": [
                         {
                             "ruleset_id": 1,
@@ -129,9 +134,10 @@ class SearchRouteTests(unittest.TestCase):
             ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
         )
         self.assertIn("auction_house_name ILIKE", history_query)
+        self.assertNotIn("LIMIT", history_query.upper())
         self.assertEqual(
             history_params,
-            ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", "Alliance%"),
+            ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
         )
 
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
