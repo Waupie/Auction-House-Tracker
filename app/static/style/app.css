@@ -28,6 +28,7 @@ button:disabled { cursor: wait; opacity: .7; }
 .chart { cursor: crosshair; display: block; height: auto; max-width: 100%; }
 .chart-label { fill: #a7adbb; font-size: 12px; }
 .chart-tooltip { fill: #e8eaf0; font-size: 12px; }
+.chart-tooltip-price { fill: #f0c768; font-size: 12px; font-weight: 700; }
 .chart-grid { stroke: #414653; stroke-width: 1; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; min-width: 680px; width: 100%; }

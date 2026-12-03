@@ -124,19 +124,24 @@ function renderHistory(item, section) {
     hoverPoint.setAttribute("fill", "#f0c768");
     hoverIndicator.append(hoverPoint);
 
-    const tooltipWidth = 280;
+    const tooltipWidth = 240;
     const tooltipBackground = document.createElementNS(svgNamespace, "rect");
     tooltipBackground.setAttribute("width", String(tooltipWidth));
-    tooltipBackground.setAttribute("height", "24");
+    tooltipBackground.setAttribute("height", "42");
     tooltipBackground.setAttribute("rx", "4");
     tooltipBackground.setAttribute("fill", "#242833");
     tooltipBackground.setAttribute("stroke", "#414653");
     hoverIndicator.append(tooltipBackground);
 
-    const tooltipText = document.createElementNS(svgNamespace, "text");
-    tooltipText.setAttribute("y", String(top + 16));
-    tooltipText.setAttribute("class", "chart-tooltip");
-    hoverIndicator.append(tooltipText);
+    const tooltipTime = document.createElementNS(svgNamespace, "text");
+    tooltipTime.setAttribute("y", String(top + 15));
+    tooltipTime.setAttribute("class", "chart-tooltip");
+    hoverIndicator.append(tooltipTime);
+
+    const tooltipPrice = document.createElementNS(svgNamespace, "text");
+    tooltipPrice.setAttribute("y", String(top + 33));
+    tooltipPrice.setAttribute("class", "chart-tooltip-price");
+    hoverIndicator.append(tooltipPrice);
     chart.append(hoverIndicator);
 
     chart.addEventListener("pointermove", event => {
@@ -183,9 +188,10 @@ function renderHistory(item, section) {
       hoverPoint.setAttribute("cy", String(hoverY));
       tooltipBackground.setAttribute("x", String(tooltipX));
       tooltipBackground.setAttribute("y", String(top));
-      tooltipText.setAttribute("x", String(tooltipX + 8));
-      tooltipText.textContent =
-        `${new Date(timestamp).toLocaleString()} - ${gold(Math.round(hoverPrice))}`;
+      tooltipTime.setAttribute("x", String(tooltipX + 8));
+      tooltipTime.textContent = new Date(timestamp).toLocaleString();
+      tooltipPrice.setAttribute("x", String(tooltipX + 8));
+      tooltipPrice.textContent = `Price: ${gold(Math.round(hoverPrice))}`;
       hoverIndicator.setAttribute("visibility", "visible");
     });
 
