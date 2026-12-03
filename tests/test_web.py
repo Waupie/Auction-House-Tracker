@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app import web
-from app.collector import PVP_ALLIANCE_AUCTION_HOUSE_ID
+from app.config import PVP_ALLIANCE_AUCTION_HOUSE_ID
 
 
 class SearchRouteTests(unittest.TestCase):

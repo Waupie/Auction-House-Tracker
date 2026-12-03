@@ -45,6 +45,14 @@ The database is not published to the host by default.
 | `POLL_INTERVAL_SECONDS` | `3600` | Delay after each poll completes |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 
+## Code layout
+
+- `app/config.py` defines application settings and shared collection constants.
+- `app/blizzard.py` handles Blizzard API authentication, requests, and response parsing.
+- `app/database.py` owns the database schema, listing normalization, and snapshot persistence.
+- `app/collector.py` coordinates polling and remains the collector's executable entry point.
+- `app/web.py` serves the FastAPI page and search endpoint.
+
 ## Stored data
 
 Each row in `forever_auction_snapshots` contains the region (`eu`), ruleset ID,

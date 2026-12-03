@@ -6,13 +6,15 @@ import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
-from app.collector import (
-    PVP_ALLIANCE_AUCTION_HOUSE_ID,
-    PVP_RULESET_ID,
-    Settings,
+from app.blizzard import (
     create_http_session,
     get_access_token,
     search_items,
+)
+from app.config import (
+    PVP_ALLIANCE_AUCTION_HOUSE_ID,
+    PVP_RULESET_ID,
+    Settings,
 )
 
 
