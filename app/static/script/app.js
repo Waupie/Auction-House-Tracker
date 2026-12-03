@@ -69,7 +69,7 @@ function renderHistory(item, section) {
     const coordinates = points.map((point, index) => {
       const x = timeSpan ? left + ((timestamps[index] - firstTime) / timeSpan) * (right - left) : (left + right) / 2;
       const y = bottom - ((point.min_unit_price_copper - low) / ySpan) * (bottom - top);
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
+      return { x, y };
     });
 
     for (const [price, y] of [[high, top], [low, bottom]]) {
@@ -90,11 +90,103 @@ function renderHistory(item, section) {
     }
 
     const line = document.createElementNS(svgNamespace, "polyline");
-    line.setAttribute("points", coordinates.join(" "));
+    line.setAttribute(
+      "points",
+      coordinates.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ")
+    );
     line.setAttribute("fill", "none");
     line.setAttribute("stroke", "#d7a84a");
     line.setAttribute("stroke-width", "2.5");
     chart.append(line);
+
+    const hoverArea = document.createElementNS(svgNamespace, "rect");
+    hoverArea.setAttribute("x", String(left));
+    hoverArea.setAttribute("y", String(top));
+    hoverArea.setAttribute("width", String(right - left));
+    hoverArea.setAttribute("height", String(bottom - top));
+    hoverArea.setAttribute("fill", "transparent");
+    hoverArea.setAttribute("pointer-events", "all");
+    chart.append(hoverArea);
+
+    const hoverIndicator = document.createElementNS(svgNamespace, "g");
+    hoverIndicator.setAttribute("visibility", "hidden");
+    hoverIndicator.setAttribute("pointer-events", "none");
+
+    const hoverGuide = document.createElementNS(svgNamespace, "line");
+    hoverGuide.setAttribute("y1", String(top));
+    hoverGuide.setAttribute("y2", String(bottom));
+    hoverGuide.setAttribute("stroke", "#a7adbb");
+    hoverGuide.setAttribute("stroke-dasharray", "4 4");
+    hoverIndicator.append(hoverGuide);
+
+    const hoverPoint = document.createElementNS(svgNamespace, "circle");
+    hoverPoint.setAttribute("r", "4");
+    hoverPoint.setAttribute("fill", "#f0c768");
+    hoverIndicator.append(hoverPoint);
+
+    const tooltipWidth = 220;
+    const tooltipBackground = document.createElementNS(svgNamespace, "rect");
+    tooltipBackground.setAttribute("width", String(tooltipWidth));
+    tooltipBackground.setAttribute("height", "24");
+    tooltipBackground.setAttribute("rx", "4");
+    tooltipBackground.setAttribute("fill", "#242833");
+    tooltipBackground.setAttribute("stroke", "#414653");
+    hoverIndicator.append(tooltipBackground);
+
+    const tooltipText = document.createElementNS(svgNamespace, "text");
+    tooltipText.setAttribute("y", String(top + 16));
+    tooltipText.setAttribute("class", "chart-tooltip");
+    hoverIndicator.append(tooltipText);
+    chart.append(hoverIndicator);
+
+    chart.addEventListener("pointermove", event => {
+      const screenTransform = chart.getScreenCTM();
+      if (!screenTransform) return;
+
+      const pointer = chart.createSVGPoint();
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      const chartPoint = pointer.matrixTransform(screenTransform.inverse());
+      const hoverX = timeSpan
+        ? Math.max(left, Math.min(right, chartPoint.x))
+        : coordinates[0].x;
+      let hoverY = coordinates[0].y;
+
+      for (let index = 0; index < coordinates.length - 1; index += 1) {
+        const start = coordinates[index];
+        const end = coordinates[index + 1];
+        if (hoverX <= end.x) {
+          const segmentWidth = end.x - start.x;
+          const progress = segmentWidth
+            ? (hoverX - start.x) / segmentWidth
+            : 0;
+          hoverY = start.y + (end.y - start.y) * progress;
+          break;
+        }
+        hoverY = end.y;
+      }
+
+      const timestamp = timeSpan
+        ? firstTime + ((hoverX - left) / (right - left)) * timeSpan
+        : firstTime;
+      const tooltipX = hoverX > (left + right) / 2
+        ? hoverX - tooltipWidth - 12
+        : hoverX + 12;
+
+      hoverGuide.setAttribute("x1", String(hoverX));
+      hoverGuide.setAttribute("x2", String(hoverX));
+      hoverPoint.setAttribute("cx", String(hoverX));
+      hoverPoint.setAttribute("cy", String(hoverY));
+      tooltipBackground.setAttribute("x", String(tooltipX));
+      tooltipBackground.setAttribute("y", String(top));
+      tooltipText.setAttribute("x", String(tooltipX + 8));
+      tooltipText.textContent = new Date(timestamp).toLocaleString();
+      hoverIndicator.setAttribute("visibility", "visible");
+    });
+
+    chart.addEventListener("pointerleave", () => {
+      hoverIndicator.setAttribute("visibility", "hidden");
+    });
 
     for (const [timestamp, x, anchor] of [
       [firstTime, left, "start"],
@@ -128,7 +220,11 @@ function render(data) {
   }
 
   status.textContent = "";
-  for (const item of data.items) {
+  const items = [...data.items].sort(
+    (left, right) =>
+      Number(left.listings.length === 0) - Number(right.listings.length === 0)
+  );
+  for (const item of items) {
     const section = element("section", "", "item");
     const heading = element("h2", `${item.name} `);
     heading.append(element("span", `Item ID ${item.item_id}`, "item-id"));

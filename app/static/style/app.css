@@ -25,8 +25,9 @@ button:disabled { cursor: wait; opacity: .7; }
 .history h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
 .series { margin-top: 1rem; }
 .series h4 { color: #bdc3cf; font-size: .9rem; margin: .5rem 0; }
-.chart { display: block; height: auto; max-width: 100%; }
+.chart { cursor: crosshair; display: block; height: auto; max-width: 100%; }
 .chart-label { fill: #a7adbb; font-size: 12px; }
+.chart-tooltip { fill: #e8eaf0; font-size: 12px; }
 .chart-grid { stroke: #414653; stroke-width: 1; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; min-width: 680px; width: 100%; }
