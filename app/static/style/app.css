@@ -32,6 +32,8 @@ button:disabled { cursor: wait; opacity: .7; }
 .chart-ranges button { background: #242833; border: 1px solid #444a58; color: #e8eaf0; font-size: .85rem; padding: .45rem .65rem; }
 .chart-ranges button[aria-pressed="true"] { background: #d7a84a; border-color: #d7a84a; color: #151515; }
 .chart-label { fill: #a7adbb; font-size: 12px; }
+.chart-time-boundary { stroke: #414653; stroke-dasharray: 3 4; stroke-width: 1; }
+.chart-time-label { fill: #8d95a5; font-size: 10px; }
 .chart-point { fill: #f0c768; stroke: #242833; stroke-width: 1; }
 .chart-tooltip { fill: #e8eaf0; font-size: 12px; }
 .chart-tooltip-price { fill: #f0c768; font-size: 12px; font-weight: 700; }

@@ -26,6 +26,79 @@ function gold(copper) {
   return `${goldCoins}g ${silverCoins}s ${copperCoins}c`;
 }
 
+function chartBoundaryUnit(rangeId, timeSpan) {
+  if (rangeId === "24h" || rangeId === "7d") return "day";
+  if (rangeId === "1m") return "week";
+  if (rangeId === "3m" || rangeId === "1y") return "month";
+  return timeSpan > 3 * 365 * 24 * 60 * 60 * 1000 ? "year" : "month";
+}
+
+function nextCalendarBoundary(date, unit) {
+  if (unit === "day") date.setDate(date.getDate() + 1);
+  if (unit === "week") date.setDate(date.getDate() + 7);
+  if (unit === "month") date.setMonth(date.getMonth() + 1, 1);
+  if (unit === "year") date.setFullYear(date.getFullYear() + 1, 0, 1);
+}
+
+function chartBoundaryDates(firstTime, lastTime, unit) {
+  if (lastTime <= firstTime) return [];
+
+  const date = new Date(firstTime);
+  date.setHours(0, 0, 0, 0);
+  if (unit === "week") {
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  } else if (unit === "month") {
+    date.setDate(1);
+  } else if (unit === "year") {
+    date.setMonth(0, 1);
+  }
+
+  while (date.getTime() <= firstTime) nextCalendarBoundary(date, unit);
+  const boundaries = [];
+  while (date.getTime() < lastTime) {
+    boundaries.push(date.getTime());
+    nextCalendarBoundary(date, unit);
+  }
+  return boundaries;
+}
+
+function appendChartTimeBoundaries(chart, rangeId, firstTime, lastTime, left, right, top, bottom) {
+  const timeSpan = lastTime - firstTime;
+  const unit = chartBoundaryUnit(rangeId, timeSpan);
+  const includeYear = timeSpan > 365 * 24 * 60 * 60 * 1000;
+  for (const timestamp of chartBoundaryDates(firstTime, lastTime, unit)) {
+    const x = left + ((timestamp - firstTime) / timeSpan) * (right - left);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", String(x));
+    line.setAttribute("x2", String(x));
+    line.setAttribute("y1", String(top));
+    line.setAttribute("y2", String(bottom));
+    line.setAttribute("class", "chart-time-boundary");
+    chart.append(line);
+
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", String(x));
+    label.setAttribute("y", String(bottom + 15));
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("class", "chart-time-label");
+    const date = new Date(timestamp);
+    if (unit === "day" || unit === "week") {
+      label.textContent = date.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric"
+      });
+    } else if (unit === "month") {
+      label.textContent = date.toLocaleDateString(
+        undefined,
+        includeYear ? { month: "short", year: "2-digit" } : { month: "short" }
+      );
+    } else {
+      label.textContent = String(date.getFullYear());
+    }
+    chart.append(label);
+  }
+}
+
 function renderRangeButtons(item, section, selectedRange) {
   const controls = element("div", "", "chart-ranges");
   for (const range of historyRanges) {
@@ -122,6 +195,10 @@ function renderHistory(item, section, selectedRange = "all") {
       label.textContent = gold(Math.round(price));
       chart.append(label);
     }
+
+    appendChartTimeBoundaries(
+      chart, selectedRange, firstTime, lastTime, left, right, top, bottom
+    );
 
     const line = document.createElementNS(svgNamespace, "polyline");
     line.setAttribute(
