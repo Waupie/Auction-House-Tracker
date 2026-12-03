@@ -1,0 +1,36 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #111318;
+  color: #e8eaf0;
+}
+body { margin: 0 auto; max-width: 1000px; padding: 2rem 1rem; }
+h1 { margin-bottom: .35rem; }
+.muted, time { color: #a7adbb; }
+form { display: flex; gap: .65rem; margin: 1.5rem 0; }
+input, button {
+  border: 1px solid #444a58;
+  border-radius: .5rem;
+  font: inherit;
+  padding: .7rem .85rem;
+}
+input { background: #1b1f27; color: inherit; flex: 1; min-width: 0; }
+button { background: #d7a84a; border: 0; color: #151515; cursor: pointer; font-weight: 700; }
+button:disabled { cursor: wait; opacity: .7; }
+.item { background: #1a1d24; border: 1px solid #333845; border-radius: .7rem; margin: 1rem 0; overflow: hidden; }
+.item h2 { font-size: 1.1rem; margin: 0; padding: 1rem; }
+.item-id { color: #a7adbb; font-size: .85rem; font-weight: 400; }
+.empty { color: #a7adbb; padding: 0 1rem 1rem; }
+.history { border-top: 1px solid #333845; padding: 0 1rem 1rem; }
+.history h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
+.series { margin-top: 1rem; }
+.series h4 { color: #bdc3cf; font-size: .9rem; margin: .5rem 0; }
+.chart { display: block; height: auto; max-width: 100%; }
+.chart-label { fill: #a7adbb; font-size: 12px; }
+.chart-grid { stroke: #414653; stroke-width: 1; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; min-width: 680px; width: 100%; }
+th, td { border-top: 1px solid #333845; padding: .7rem 1rem; text-align: left; }
+th { color: #bdc3cf; font-size: .85rem; }
+td.price { color: #f0c768; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#status { min-height: 1.5em; }

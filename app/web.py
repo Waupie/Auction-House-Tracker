@@ -5,6 +5,7 @@ import psycopg
 import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.blizzard import (
     create_http_session,
@@ -19,8 +20,10 @@ from app.config import (
 
 
 logger = logging.getLogger("auction_search")
-HTML_PATH = Path(__file__).parent / "static" / "index.html"
+STATIC_PATH = Path(__file__).parent / "static"
+HTML_PATH = STATIC_PATH / "index.html"
 app = FastAPI(title="WoW Forever Auction Search")
+app.mount("/static", StaticFiles(directory=STATIC_PATH), name="static")
 
 
 def _settings():
