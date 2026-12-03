@@ -124,7 +124,7 @@ function renderHistory(item, section) {
     hoverPoint.setAttribute("fill", "#f0c768");
     hoverIndicator.append(hoverPoint);
 
-    const tooltipWidth = 220;
+    const tooltipWidth = 280;
     const tooltipBackground = document.createElementNS(svgNamespace, "rect");
     tooltipBackground.setAttribute("width", String(tooltipWidth));
     tooltipBackground.setAttribute("height", "24");
@@ -151,6 +151,7 @@ function renderHistory(item, section) {
         ? Math.max(left, Math.min(right, chartPoint.x))
         : coordinates[0].x;
       let hoverY = coordinates[0].y;
+      let hoverPrice = prices[0];
 
       for (let index = 0; index < coordinates.length - 1; index += 1) {
         const start = coordinates[index];
@@ -161,17 +162,20 @@ function renderHistory(item, section) {
             ? (hoverX - start.x) / segmentWidth
             : 0;
           hoverY = start.y + (end.y - start.y) * progress;
+          hoverPrice = prices[index] + (prices[index + 1] - prices[index]) * progress;
           break;
         }
         hoverY = end.y;
+        hoverPrice = prices[index + 1];
       }
 
       const timestamp = timeSpan
         ? firstTime + ((hoverX - left) / (right - left)) * timeSpan
         : firstTime;
-      const tooltipX = hoverX > (left + right) / 2
+      const desiredTooltipX = hoverX > (left + right) / 2
         ? hoverX - tooltipWidth - 12
         : hoverX + 12;
+      const tooltipX = Math.max(8, Math.min(760 - tooltipWidth - 8, desiredTooltipX));
 
       hoverGuide.setAttribute("x1", String(hoverX));
       hoverGuide.setAttribute("x2", String(hoverX));
@@ -180,7 +184,8 @@ function renderHistory(item, section) {
       tooltipBackground.setAttribute("x", String(tooltipX));
       tooltipBackground.setAttribute("y", String(top));
       tooltipText.setAttribute("x", String(tooltipX + 8));
-      tooltipText.textContent = new Date(timestamp).toLocaleString();
+      tooltipText.textContent =
+        `${new Date(timestamp).toLocaleString()} - ${gold(Math.round(hoverPrice))}`;
       hoverIndicator.setAttribute("visibility", "visible");
     });
 
