@@ -10,6 +10,12 @@
   <main>
     <h1>WoW Forever Auction Search</h1>
     <p class="muted">Cheapest listings and price history for the Alliance Auction House on the PvP ruleset.</p>
+    <section id="insights" class="insights">
+      <h2>Price patterns</h2>
+      <p id="insights-status" class="muted">Analyzing saved snapshots...</p>
+      <div id="insights-results" class="insight-list"></div>
+      <p class="muted">Patterns use lowest posted listing prices in UTC, not completed sales, and do not guarantee profit.</p>
+    </section>
     <form id="search-form">
       <input id="query" type="search" minlength="2" maxlength="80"
              placeholder="Search an item, e.g. Whimsyfin" required>

@@ -16,6 +16,7 @@ from app.blizzard import (
 from app.config import (
     PVP_ALLIANCE_AUCTION_HOUSE_ID,
     PVP_RULESET_ID,
+    REGION,
     Settings,
 )
 
@@ -29,6 +30,9 @@ HISTORY_RANGE_DAYS = {
     "1y": 365,
     "all": None,
 }
+INSIGHT_MIN_HISTORY_DAYS = 7
+INSIGHT_MIN_PERIOD_DAYS = 3
+INSIGHT_MIN_PRICE_GAP_PERCENT = 10
 STATIC_PATH = Path(__file__).parent / "static"
 HTML_PATH = STATIC_PATH / "index.html"
 app = FastAPI(title="WoW Forever Auction Search")
@@ -117,6 +121,136 @@ def _read_price_history(cursor, item_ids, history_range):
 @app.get("/", response_class=HTMLResponse)
 def home():
     return HTML_PATH.read_text(encoding="utf-8")
+
+
+@app.get("/api/insights")
+def insights():
+    settings = _settings()
+    try:
+        with _connect(settings) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    WITH history AS (
+                        SELECT item_id, captured_at, min_unit_price_copper,
+                               (captured_at AT TIME ZONE 'UTC')::date
+                                   AS capture_date,
+                               CASE
+                                   WHEN EXTRACT(HOUR FROM
+                                       captured_at AT TIME ZONE 'UTC') < 6
+                                       THEN 'Overnight (00-05 UTC)'
+                                   WHEN EXTRACT(HOUR FROM
+                                       captured_at AT TIME ZONE 'UTC') < 12
+                                       THEN 'Morning (06-11 UTC)'
+                                   WHEN EXTRACT(HOUR FROM
+                                       captured_at AT TIME ZONE 'UTC') < 18
+                                       THEN 'Afternoon (12-17 UTC)'
+                                   ELSE 'Evening (18-23 UTC)'
+                               END AS period
+                        FROM forever_item_price_history
+                        WHERE region = %s
+                          AND ruleset_id = %s
+                          AND auction_house_id = %s
+                          AND auction_house_name ILIKE %s
+                    ),
+                    eligible_items AS (
+                        SELECT item_id,
+                               COUNT(DISTINCT capture_date) AS history_days
+                        FROM history
+                        GROUP BY item_id
+                        HAVING MAX(captured_at) - MIN(captured_at)
+                                   >= INTERVAL '7 days'
+                           AND COUNT(DISTINCT capture_date) >= %s
+                    ),
+                    period_stats AS (
+                        SELECT history.item_id, history.period,
+                               percentile_cont(0.5) WITHIN GROUP (
+                                   ORDER BY history.min_unit_price_copper
+                               ) AS median_price,
+                               COUNT(*) AS observations,
+                               COUNT(DISTINCT history.capture_date)
+                                   AS active_days
+                        FROM history
+                        JOIN eligible_items USING (item_id)
+                        GROUP BY history.item_id, history.period
+                        HAVING COUNT(DISTINCT history.capture_date) >= %s
+                    ),
+                    ranked_periods AS (
+                        SELECT *,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY item_id
+                                   ORDER BY median_price, period
+                               ) AS cheapest_rank,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY item_id
+                                   ORDER BY median_price DESC, period DESC
+                               ) AS priciest_rank
+                        FROM period_stats
+                    )
+                    SELECT cheapest.item_id,
+                           COALESCE(items.name,
+                                    'Item #' || cheapest.item_id::TEXT),
+                           cheapest.period, cheapest.median_price,
+                           cheapest.observations, cheapest.active_days,
+                           priciest.period, priciest.median_price,
+                           priciest.observations, priciest.active_days,
+                           100.0 * (priciest.median_price
+                                    - cheapest.median_price)
+                               / cheapest.median_price AS gap_percent
+                    FROM ranked_periods AS cheapest
+                    JOIN ranked_periods AS priciest
+                      ON priciest.item_id = cheapest.item_id
+                    LEFT JOIN forever_items AS items
+                      ON items.item_id = cheapest.item_id
+                    WHERE cheapest.cheapest_rank = 1
+                      AND priciest.priciest_rank = 1
+                      AND cheapest.period <> priciest.period
+                      AND priciest.median_price > cheapest.median_price
+                      AND 100.0 * (priciest.median_price
+                                   - cheapest.median_price)
+                              / cheapest.median_price >= %s
+                    ORDER BY gap_percent DESC
+                    LIMIT 50
+                    """,
+                    (
+                        REGION,
+                        PVP_RULESET_ID,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+                        "Alliance%",
+                        INSIGHT_MIN_HISTORY_DAYS,
+                        INSIGHT_MIN_PERIOD_DAYS,
+                        INSIGHT_MIN_PRICE_GAP_PERCENT,
+                    ),
+                )
+                patterns = [
+                    {
+                        "item_id": row[0],
+                        "item_name": row[1],
+                        "cheaper_period": row[2],
+                        "cheaper_median_price_copper": row[3],
+                        "cheaper_observations": row[4],
+                        "cheaper_active_days": row[5],
+                        "pricier_period": row[6],
+                        "pricier_median_price_copper": row[7],
+                        "pricier_observations": row[8],
+                        "pricier_active_days": row[9],
+                        "gap_percent": row[10],
+                    }
+                    for row in cursor.fetchall()
+                ]
+    except psycopg.Error as error:
+        logger.exception("Could not analyze auction price history.")
+        raise HTTPException(
+            status_code=503,
+            detail="Auction database is unavailable. Check the web service logs.",
+        ) from error
+
+    return {
+        "patterns": patterns,
+        "minimum_history_days": INSIGHT_MIN_HISTORY_DAYS,
+        "minimum_period_days": INSIGHT_MIN_PERIOD_DAYS,
+        "minimum_price_gap_percent": INSIGHT_MIN_PRICE_GAP_PERCENT,
+    }
 
 
 @app.get("/api/search")

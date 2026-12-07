@@ -79,6 +79,12 @@ On startup, the collector backfills the history table from retained snapshots
 that predate this feature. These are observed listing prices, not completed
 sale prices.
 
+The home page compares hourly snapshot prices across four UTC day periods.
+It reports an item's cheapest and priciest median periods when at least seven
+days of history are available, each period has observations on at least three
+days, and the median price gap is at least 10%. These patterns describe posted
+listing prices and are not guarantees of completed sales or profit.
+
 ## Run tests
 
 ```sh

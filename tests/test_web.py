@@ -19,7 +19,23 @@ class SearchRouteTests(unittest.TestCase):
 
         def execute(self, statement, _params):
             self.connection.statements.append((statement, _params))
-            if "forever_item_price_history" in statement:
+            if "percentile_cont" in statement:
+                self.results = [
+                    (
+                        100,
+                        "Whimsyfin",
+                        "Morning (06-11 UTC)",
+                        300.0,
+                        21,
+                        7,
+                        "Evening (18-23 UTC)",
+                        350.0,
+                        21,
+                        7,
+                        16.67,
+                    )
+                ]
+            elif "forever_item_price_history" in statement:
                 self.results = [
                     (
                         100,
@@ -139,6 +155,23 @@ class SearchRouteTests(unittest.TestCase):
             history_params,
             ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", 7),
         )
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_insights_reports_price_patterns_with_minimum_history(
+        self, _settings, _connect
+    ):
+        result = web.insights()
+
+        self.assertEqual(result["minimum_history_days"], 7)
+        self.assertEqual(result["minimum_period_days"], 3)
+        self.assertEqual(result["minimum_price_gap_percent"], 10)
+        self.assertEqual(result["patterns"][0]["item_name"], "Whimsyfin")
+        self.assertEqual(result["patterns"][0]["gap_percent"], 16.67)
+        query, params = _connect.return_value.statements[0]
+        self.assertIn("MAX(captured_at) - MIN(captured_at)", query)
+        self.assertIn("percentile_cont(0.5)", query)
+        self.assertEqual(params[-3:], (7, 3, 10))
 
     @patch("app.web._connect", return_value=Connection())
     @patch("app.web._settings", return_value=object())

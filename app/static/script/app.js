@@ -3,6 +3,8 @@ const input = document.querySelector("#query");
 const button = document.querySelector("#submit");
 const status = document.querySelector("#status");
 const results = document.querySelector("#results");
+const insightsStatus = document.querySelector("#insights-status");
+const insightsResults = document.querySelector("#insights-results");
 const historyRanges = [
   { id: "24h", label: "24 hours", duration: 24 * 60 * 60 * 1000 },
   { id: "7d", label: "7 days", duration: 7 * 24 * 60 * 60 * 1000 },
@@ -25,6 +27,50 @@ function gold(copper) {
   const silverCoins = Math.floor((copper % 10000) / 100);
   const copperCoins = copper % 100;
   return `${goldCoins}g ${silverCoins}s ${copperCoins}c`;
+}
+
+function renderInsights(patterns) {
+  insightsResults.replaceChildren();
+  if (!patterns.length) {
+    insightsStatus.textContent =
+      "No repeatable price patterns meet the criteria yet. At least 7 days of history are needed.";
+    return;
+  }
+
+  insightsStatus.textContent =
+    "Recurring time-of-day differences of at least 10%, ranked by price gap.";
+  for (const pattern of patterns) {
+    const card = element("article", "", "insight-card");
+    const title = element(
+      "h3",
+      `${pattern.item_name} (Item ID ${pattern.item_id})`
+    );
+    const summary = element(
+      "p",
+      `Typically ${pattern.gap_percent.toFixed(1)}% cheaper in ${pattern.cheaper_period} than ${pattern.pricier_period}.`,
+      "insight-summary"
+    );
+    const details = element(
+      "p",
+      `Median: ${gold(Math.round(pattern.cheaper_median_price_copper))} vs ${gold(Math.round(pattern.pricier_median_price_copper))}. `
+        + `${pattern.cheaper_observations} and ${pattern.pricier_observations} snapshots across `
+        + `${pattern.cheaper_active_days} and ${pattern.pricier_active_days} days.`
+    );
+    card.append(title, summary, details);
+    insightsResults.append(card);
+  }
+}
+
+async function loadInsights() {
+  try {
+    const response = await fetch("/api/insights");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not load price patterns.");
+    renderInsights(data.patterns);
+  } catch (error) {
+    insightsResults.replaceChildren();
+    insightsStatus.textContent = error.message;
+  }
 }
 
 function chartBoundaryUnit(rangeId, timeSpan) {
@@ -435,3 +481,5 @@ form.addEventListener("submit", async event => {
     button.disabled = false;
   }
 });
+
+loadInsights();

@@ -44,3 +44,11 @@ th, td { border-top: 1px solid #333845; padding: .7rem 1rem; text-align: left; }
 th { color: #bdc3cf; font-size: .85rem; }
 td.price { color: #f0c768; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #status { min-height: 1.5em; }
+.insights { background: #1a1d24; border: 1px solid #333845; border-radius: .7rem; margin: 1.5rem 0; padding: 1rem; }
+.insights h2 { font-size: 1.1rem; margin: 0 0 .35rem; }
+.insights > p { margin: .4rem 0; }
+.insight-list { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 1rem 0; }
+.insight-card { background: #242833; border: 1px solid #444a58; border-radius: .5rem; padding: .8rem; }
+.insight-card h3 { font-size: .95rem; margin: 0 0 .5rem; }
+.insight-card p { margin: .35rem 0; }
+.insight-card .insight-summary { color: #f0c768; font-weight: 700; }
