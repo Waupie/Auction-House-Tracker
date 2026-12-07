@@ -35,6 +35,29 @@ class SearchRouteTests(unittest.TestCase):
                         16.67,
                     )
                 ]
+            elif "forever_item_categories" in statement:
+                self.results = [
+                    (
+                        "Cloth",
+                        100,
+                        "Bolt of Cloth",
+                        250,
+                        120,
+                        6,
+                        0,
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    ),
+                    (
+                        "Cooking",
+                        200,
+                        "Cooking Herb",
+                        400,
+                        80,
+                        3,
+                        2,
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    ),
+                ]
             elif "forever_item_price_history" in statement:
                 self.results = [
                     (
@@ -200,6 +223,38 @@ class SearchRouteTests(unittest.TestCase):
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
         with self.assertRaises(HTTPException) as raised:
             web.search("  ")
+
+        self.assertEqual(raised.exception.status_code, 422)
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_category_heatmap_returns_categories_and_pending_lookup_count(
+        self, _settings, connect
+    ):
+        result = web.category_heatmap(metric="price")
+
+        self.assertEqual(result["metric"], "price")
+        self.assertEqual(result["metric_label"], "Lowest unit price")
+        self.assertEqual(result["pending_item_count"], 2)
+        self.assertEqual(result["categories"][0]["name"], "Cloth")
+        self.assertEqual(
+            result["categories"][0]["lowest_unit_price_copper"], 250
+        )
+        self.assertEqual(result["categories"][0]["quantity"], 120)
+        self.assertEqual(result["categories"][0]["listing_count"], 6)
+        self.assertEqual(
+            result["categories"][0]["items"][0]["name"], "Bolt of Cloth"
+        )
+        query, params = connect.return_value.statements[0]
+        self.assertIn("forever_item_categories", query)
+        self.assertEqual(
+            params,
+            ("eu", 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
+        )
+
+    def test_category_heatmap_rejects_unknown_metric(self):
+        with self.assertRaises(HTTPException) as raised:
+            web.category_heatmap(metric="average")
 
         self.assertEqual(raised.exception.status_code, 422)
 

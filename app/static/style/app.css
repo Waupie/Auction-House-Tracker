@@ -14,6 +14,7 @@ input, button {
   font: inherit;
   padding: .7rem .85rem;
 }
+select { background: #1b1f27; border: 1px solid #444a58; border-radius: .5rem; color: inherit; font: inherit; padding: .45rem .6rem; }
 input { background: #1b1f27; color: inherit; flex: 1; min-width: 0; }
 button { background: #d7a84a; border: 0; color: #151515; cursor: pointer; font-weight: 700; }
 button:disabled { cursor: wait; opacity: .7; }
@@ -52,3 +53,21 @@ td.price { color: #f0c768; font-variant-numeric: tabular-nums; white-space: nowr
 .insight-card h3 { font-size: .95rem; margin: 0 0 .5rem; }
 .insight-card p { margin: .35rem 0; }
 .insight-card .insight-summary { color: #f0c768; font-weight: 700; }
+.category-heatmap { background: #1a1d24; border: 1px solid #333845; border-radius: .7rem; margin: 1.5rem 0; padding: 1rem; }
+.heatmap-header { align-items: center; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
+.heatmap-title h2 { font-size: 1.1rem; margin: 0 0 .35rem; }
+.heatmap-title p, .category-heatmap > p { margin: .4rem 0; }
+.heatmap-header label { align-items: center; color: #bdc3cf; display: flex; flex-wrap: wrap; gap: .5rem; }
+.heatmap-breadcrumb { color: #f0c768; font-size: .9rem; }
+.heatmap-breadcrumb button { background: transparent; border: 0; color: #f0c768; font: inherit; padding: 0; text-decoration: underline; }
+.heatmap-treemap { margin: 1rem 0; overflow: hidden; }
+.heatmap-treemap svg { display: block; height: auto; max-width: 100%; width: 100%; }
+.treemap-category { cursor: pointer; }
+.treemap-category-bg { stroke: #1a1d24; stroke-width: 3; }
+.treemap-category-label { fill: #f6f7fa; font-size: 14px; font-weight: 700; pointer-events: none; }
+.treemap-category rect[role="button"] { cursor: pointer; }
+.treemap-category rect[role="button"]:focus { stroke: #fff; stroke-width: 3; }
+.treemap-item rect { stroke: #171a20; stroke-width: 2; }
+.treemap-item:hover rect { stroke: #fff; stroke-width: 3; }
+.treemap-item-label { fill: #fff; font-size: 12px; font-weight: 600; pointer-events: none; }
+.treemap-item-value { fill: #fff; font-size: 11px; pointer-events: none; }

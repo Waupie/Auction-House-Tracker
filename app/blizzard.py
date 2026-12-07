@@ -160,6 +160,58 @@ def item_icon_url(session, item_id, token):
     return None
 
 
+def _item_category(payload, key):
+    entry = payload.get(key)
+    if entry is None:
+        return None, None
+    if not isinstance(entry, dict):
+        raise ValueError("Blizzard item data has an invalid {}.".format(key))
+
+    entry_id = entry.get("id")
+    name = _localized_name(entry.get("name"))
+    if (
+        isinstance(entry_id, bool)
+        or not isinstance(entry_id, int)
+        or not name
+    ):
+        raise ValueError("Blizzard item data has an invalid {}.".format(key))
+    return entry_id, name
+
+
+def item_category(session, item_id, token):
+    if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 1:
+        raise ValueError("Item ID must be a positive integer.")
+
+    response = session.get(
+        API_BASE_URL + "/data/wow/item/{}".format(item_id),
+        headers={"Authorization": "Bearer " + token},
+        params={"namespace": STATIC_NAMESPACE, "locale": LOCALE},
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("Blizzard item response was not an object.")
+
+    item_name = _localized_name(payload.get("name"))
+    if not item_name:
+        raise ValueError("Blizzard item response has no valid item name.")
+    item_class_id, item_class_name = _item_category(payload, "item_class")
+    item_subclass_id, item_subclass_name = _item_category(
+        payload, "item_subclass"
+    )
+    return {
+        "item_name": item_name,
+        "item_class_id": item_class_id,
+        "item_class_name": item_class_name,
+        "item_subclass_id": item_subclass_id,
+        "item_subclass_name": item_subclass_name,
+        "category_name": (
+            item_subclass_name or item_class_name or "Uncategorized"
+        ),
+    }
+
+
 def search_items(session, query, token):
     response = session.get(
         API_BASE_URL + "/data/wow/search/item",

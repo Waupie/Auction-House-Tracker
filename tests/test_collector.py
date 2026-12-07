@@ -6,6 +6,7 @@ from app import collector
 from app.blizzard import (
     auction_houses,
     auction_house_path,
+    item_category,
     item_icon_url,
     item_search_results,
     rulesets,
@@ -16,6 +17,7 @@ from app.database import (
     auction_count,
     backfill_price_history,
     normalized_listing_rows,
+    save_item_category,
     save_snapshot,
 )
 
@@ -208,6 +210,52 @@ class AuctionPayloadTests(unittest.TestCase):
             session.kwargs["params"], {"namespace": "static-forever-eu"}
         )
 
+    def test_fetches_item_category_from_forever_static_namespace(self):
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "name": {"en_GB": "Bolt of Cloth"},
+                    "item_class": {
+                        "id": 7,
+                        "name": {"en_GB": "Trade Goods"},
+                    },
+                    "item_subclass": {
+                        "id": 4,
+                        "name": {"en_GB": "Cloth"},
+                    },
+                }
+
+        class Session:
+            def get(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+                return Response()
+
+        session = Session()
+
+        self.assertEqual(
+            item_category(session, 100, "token"),
+            {
+                "item_name": "Bolt of Cloth",
+                "item_class_id": 7,
+                "item_class_name": "Trade Goods",
+                "item_subclass_id": 4,
+                "item_subclass_name": "Cloth",
+                "category_name": "Cloth",
+            },
+        )
+        self.assertEqual(
+            session.args,
+            ("https://eu.api.blizzard.com/data/wow/item/100",),
+        )
+        self.assertEqual(
+            session.kwargs["params"],
+            {"namespace": "static-forever-eu", "locale": "en_GB"},
+        )
+
     def test_item_icon_url_returns_none_when_media_has_no_icon(self):
         class Response:
             def raise_for_status(self):
@@ -289,9 +337,54 @@ class SnapshotPersistenceTests(unittest.TestCase):
             (300, 1, 3),
         )
         self.assertIn(
+            "forever_item_categories",
+            connection.fake_cursor.batches[2][0],
+        )
+        self.assertIn(
             "SET price_history_recorded = TRUE",
             connection.fake_cursor.statements[2][0],
         )
+        self.assertEqual(connection.commits, 1)
+
+
+class ItemCategoryPersistenceTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self):
+            self.statements = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement, params=None):
+            self.statements.append((statement, params))
+
+    class Connection:
+        def __init__(self):
+            self.fake_cursor = ItemCategoryPersistenceTests.Cursor()
+            self.commits = 0
+
+        def cursor(self):
+            return self.fake_cursor
+
+        def commit(self):
+            self.commits += 1
+
+    def test_saves_blizzard_item_name_for_treemap_labels(self):
+        connection = self.Connection()
+
+        save_item_category(
+            connection,
+            100,
+            {"item_name": "Bolt of Cloth", "category_name": "Cloth"},
+        )
+
+        statements = connection.fake_cursor.statements
+        self.assertIn("INSERT INTO forever_items", statements[0][0])
+        self.assertEqual(statements[0][1], (100, "Bolt of Cloth"))
+        self.assertIn("UPDATE forever_item_categories", statements[1][0])
         self.assertEqual(connection.commits, 1)
 
 
@@ -367,12 +460,37 @@ class PriceHistoryBackfillTests(unittest.TestCase):
         self.assertEqual(connection.commits, 2)
 
 
+class ItemCategoryUpdateTests(unittest.TestCase):
+    @patch("app.collector.save_item_category")
+    @patch(
+        "app.collector.item_category",
+        return_value={"category_name": "Cloth"},
+    )
+    @patch("app.collector.pending_item_category_ids", return_value=[100])
+    def test_caches_categories_for_pending_current_items(
+        self, pending, fetch_category, save_category
+    ):
+        session = object()
+        connection = object()
+
+        collector.update_item_categories(session, connection, "token")
+
+        pending.assert_called_once_with(
+            connection, collector.MAX_CATEGORY_LOOKUPS_PER_POLL
+        )
+        fetch_category.assert_called_once_with(session, 100, "token")
+        save_category.assert_called_once_with(
+            connection, 100, {"category_name": "Cloth"}
+        )
+
+
 class CollectOnceTests(unittest.TestCase):
+    @patch("app.collector.update_item_categories")
     @patch("app.collector.save_snapshot", return_value=(1, 2))
     @patch("app.collector.fetch_json")
     @patch("app.collector.get_access_token", return_value="token")
     def test_saves_ruleset_house_and_commodity_snapshot(
-        self, get_token, fetch, save
+        self, get_token, fetch, save, update_categories
     ):
         ruleset_index = {"rulesets": [{"id": 1}, {"id": 2}]}
         house_index = {
@@ -391,7 +509,8 @@ class CollectOnceTests(unittest.TestCase):
         ]
         connection = object()
 
-        result = collector.collect_once(object(), connection, object())
+        session = object()
+        result = collector.collect_once(session, connection, object())
 
         self.assertEqual(result, (1, 0, 1))
         self.assertEqual(
@@ -408,12 +527,14 @@ class CollectOnceTests(unittest.TestCase):
             ],
         )
         self.assertEqual(fetch.call_count, 4)
+        update_categories.assert_called_once_with(session, connection, "token")
 
+    @patch("app.collector.update_item_categories")
     @patch("app.collector.save_snapshot", return_value=(1, 1))
     @patch("app.collector.fetch_json")
     @patch("app.collector.get_access_token", return_value="token")
     def test_uses_inline_commodities_when_endpoint_is_unavailable(
-        self, get_token, fetch, save
+        self, get_token, fetch, save, _update_categories
     ):
         auctions = {"auctions": [{"id": 10}], "commodities": [{"id": 11}]}
         fetch.side_effect = [

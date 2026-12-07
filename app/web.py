@@ -30,6 +30,11 @@ HISTORY_RANGE_DAYS = {
     "1y": 365,
     "all": None,
 }
+CATEGORY_HEATMAP_METRICS = {
+    "price": "Lowest unit price",
+    "quantity": "Total quantity",
+    "listings": "Number of listings",
+}
 INSIGHT_MIN_HISTORY_DAYS = 7
 INSIGHT_MIN_PERIOD_DAYS = 3
 INSIGHT_MIN_PRICE_GAP_PERCENT = 10
@@ -250,6 +255,125 @@ def insights():
         "minimum_history_days": INSIGHT_MIN_HISTORY_DAYS,
         "minimum_period_days": INSIGHT_MIN_PERIOD_DAYS,
         "minimum_price_gap_percent": INSIGHT_MIN_PRICE_GAP_PERCENT,
+    }
+
+
+@app.get("/api/category-heatmap")
+def category_heatmap(metric: str = Query("price")):
+    if metric not in CATEGORY_HEATMAP_METRICS:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported category heatmap metric.",
+        )
+
+    settings = _settings()
+    try:
+        with _connect(settings) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT COALESCE(categories.category_name, 'Uncategorized'),
+                           listings.item_id,
+                           COALESCE(items.name,
+                                    'Item #' || listings.item_id::TEXT),
+                           MIN(listings.unit_price_copper)
+                               FILTER (WHERE listings.unit_price_copper > 0),
+                           SUM(listings.quantity)::BIGINT,
+                           COUNT(*)::BIGINT,
+                           COUNT(DISTINCT listings.item_id)
+                               FILTER (
+                                   WHERE COALESCE(categories.lookup_state, 'pending')
+                                         = 'pending'
+                               ),
+                           MAX(listings.captured_at)
+                    FROM forever_current_listings AS listings
+                    LEFT JOIN forever_item_categories AS categories
+                      ON categories.item_id = listings.item_id
+                    LEFT JOIN forever_items AS items
+                      ON items.item_id = listings.item_id
+                    WHERE listings.region = %s
+                      AND listings.ruleset_id = %s
+                      AND listings.auction_house_id = %s
+                      AND listings.auction_house_name ILIKE %s
+                    GROUP BY COALESCE(categories.category_name, 'Uncategorized'),
+                             listings.item_id, items.name
+                    ORDER BY 1, 3
+                    """,
+                    (
+                        REGION,
+                        PVP_RULESET_ID,
+                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+                        "Alliance%",
+                    ),
+                )
+                categories_by_name = {}
+                latest_capture = None
+                for row in cursor.fetchall():
+                    (
+                        category_name,
+                        item_id,
+                        item_name,
+                        lowest_price,
+                        quantity,
+                        listing_count,
+                        pending_item_count,
+                        captured_at,
+                    ) = row
+                    category = categories_by_name.setdefault(
+                        category_name,
+                        {
+                            "name": category_name,
+                            "lowest_unit_price_copper": None,
+                            "quantity": 0,
+                            "listing_count": 0,
+                            "pending_item_count": 0,
+                            "items": [],
+                        },
+                    )
+                    item_price = (
+                        int(lowest_price) if lowest_price is not None else None
+                    )
+                    category["items"].append(
+                        {
+                            "item_id": item_id,
+                            "name": item_name,
+                            "lowest_unit_price_copper": item_price,
+                            "quantity": int(quantity),
+                            "listing_count": int(listing_count),
+                        }
+                    )
+                    category["quantity"] += int(quantity)
+                    category["listing_count"] += int(listing_count)
+                    category["pending_item_count"] += int(pending_item_count)
+                    if item_price is not None and (
+                        category["lowest_unit_price_copper"] is None
+                        or item_price < category["lowest_unit_price_copper"]
+                    ):
+                        category["lowest_unit_price_copper"] = item_price
+                    if captured_at is not None and (
+                        latest_capture is None or captured_at > latest_capture
+                    ):
+                        latest_capture = captured_at
+                categories = sorted(
+                    categories_by_name.values(), key=lambda category: category["name"]
+                )
+    except psycopg.Error as error:
+        logger.exception("Could not query the category heatmap.")
+        raise HTTPException(
+            status_code=503,
+            detail="Auction database is unavailable. Check the web service logs.",
+        ) from error
+
+    return {
+        "metric": metric,
+        "metric_label": CATEGORY_HEATMAP_METRICS[metric],
+        "categories": categories,
+        "pending_item_count": sum(
+            category["pending_item_count"] for category in categories
+        ),
+        "captured_at": (
+            latest_capture.isoformat() if latest_capture is not None else None
+        ),
     }
 
 

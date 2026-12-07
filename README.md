@@ -85,6 +85,14 @@ days of history are available, each period has observations on at least three
 days, and the median price gap is at least 10%. These patterns describe posted
 listing prices and are not guarantees of completed sales or profit.
 
+The category heatmap is a treemap of the latest saved Alliance snapshot,
+grouped by Blizzard item subclass (for example, Cloth or Cooking). Rectangle
+area represents available quantity; color and labels can show lowest unit
+price, quantity, or listing count. Select a category to zoom in on its items.
+Category metadata is fetched and cached by the collector, up to 250 items per
+polling cycle; items with pending or unavailable metadata are grouped as
+Uncategorized.
+
 ## Run tests
 
 ```sh

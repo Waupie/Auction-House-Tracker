@@ -10,6 +10,24 @@
   <main>
     <h1>WoW Forever Auction Search</h1>
     <p class="muted">Cheapest listings and price history for the Alliance Auction House on the PvP ruleset.</p>
+    <section id="category-heatmap" class="category-heatmap">
+      <div class="heatmap-header">
+        <div class="heatmap-title">
+          <h2>Auction House Heatmap</h2>
+          <p id="heatmap-breadcrumb" class="heatmap-breadcrumb"></p>
+          <p id="heatmap-status" class="muted">Loading current categories...</p>
+        </div>
+        <label for="heatmap-metric">Show
+          <select id="heatmap-metric">
+            <option value="price">Lowest unit price</option>
+            <option value="quantity">Total quantity</option>
+            <option value="listings">Number of listings</option>
+          </select>
+        </label>
+      </div>
+      <div id="heatmap-results" class="heatmap-treemap"></div>
+      <p class="muted">Rectangle area represents quantity available. The selected metric controls tile color and value. Select a category to zoom in. Based on active listings, not completed sales.</p>
+    </section>
     <section id="insights" class="insights">
       <h2>Price patterns</h2>
       <p id="insights-status" class="muted">Analyzing saved snapshots...</p>
