@@ -134,11 +134,35 @@ class SearchRouteTests(unittest.TestCase):
             ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
         )
         self.assertIn("auction_house_name ILIKE", history_query)
-        self.assertNotIn("LIMIT", history_query.upper())
+        self.assertIn("captured_at >= NOW()", history_query)
+        self.assertEqual(
+            history_params,
+            ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", 7),
+        )
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_history_route_uses_all_saved_points_only_when_requested(
+        self, _settings, _connect
+    ):
+        result = web.history(100, history_range="all")
+
+        self.assertEqual(result["item_id"], 100)
+        history_query, history_params = _connect.return_value.statements[0]
+        self.assertNotIn("captured_at >= NOW()", history_query)
         self.assertEqual(
             history_params,
             ([100], 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%"),
         )
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_history_route_rejects_unsupported_ranges(self, _settings, _connect):
+        with self.assertRaises(HTTPException) as raised:
+            web.history(100, history_range="2y")
+
+        self.assertEqual(raised.exception.status_code, 422)
+        _connect.assert_not_called()
 
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
         with self.assertRaises(HTTPException) as raised:

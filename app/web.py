@@ -21,6 +21,14 @@ from app.config import (
 
 
 logger = logging.getLogger("auction_search")
+HISTORY_RANGE_DAYS = {
+    "24h": 1,
+    "7d": 7,
+    "1m": 30,
+    "3m": 90,
+    "1y": 365,
+    "all": None,
+}
 STATIC_PATH = Path(__file__).parent / "static"
 HTML_PATH = STATIC_PATH / "index.html"
 app = FastAPI(title="WoW Forever Auction Search")
@@ -46,6 +54,64 @@ def _connect(settings):
         user=settings.db_user,
         password=settings.db_password,
     )
+
+
+def _read_price_history(cursor, item_ids, history_range):
+    history_by_item = {item_id: [] for item_id in item_ids}
+    days = HISTORY_RANGE_DAYS[history_range]
+    range_filter = (
+        "AND captured_at >= NOW() - (%s * INTERVAL '1 day')"
+        if days is not None
+        else ""
+    )
+    params = [
+        item_ids,
+        PVP_RULESET_ID,
+        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+        "Alliance%",
+    ]
+    if days is not None:
+        params.append(days)
+
+    cursor.execute(
+        """
+        SELECT item_id, ruleset_id, auction_house_id,
+               auction_house_name, captured_at,
+               min_unit_price_copper, listing_count,
+               quantity_available
+        FROM forever_item_price_history
+        WHERE item_id = ANY(%s)
+          AND ruleset_id = %s
+          AND auction_house_id = %s
+          AND auction_house_name ILIKE %s
+          {range_filter}
+        ORDER BY item_id, ruleset_id, auction_house_id, captured_at
+        """.format(range_filter=range_filter),
+        tuple(params),
+    )
+    for row in cursor.fetchall():
+        (
+            item_id,
+            ruleset_id,
+            auction_house_id,
+            auction_house_name,
+            captured_at,
+            min_unit_price_copper,
+            listing_count,
+            quantity_available,
+        ) = row
+        history_by_item[item_id].append(
+            {
+                "ruleset_id": ruleset_id,
+                "auction_house_id": auction_house_id,
+                "auction_house_name": auction_house_name,
+                "captured_at": captured_at.isoformat(),
+                "min_unit_price_copper": min_unit_price_copper,
+                "listing_count": listing_count,
+                "quantity_available": quantity_available,
+            }
+        )
+    return history_by_item
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -90,7 +156,6 @@ def search(q: str = Query(min_length=2, max_length=80)):
 
     item_ids = [item["item_id"] for item in items]
     listings_by_item = {item_id: [] for item_id in item_ids}
-    history_by_item = {item_id: [] for item_id in item_ids}
     try:
         with _connect(settings) as connection:
             with connection.cursor() as cursor:
@@ -153,48 +218,7 @@ def search(q: str = Query(min_length=2, max_length=80)):
                             "captured_at": captured_at.isoformat(),
                         }
                     )
-                cursor.execute(
-                    """
-                        SELECT item_id, ruleset_id, auction_house_id,
-                               auction_house_name, captured_at,
-                               min_unit_price_copper, listing_count,
-                               quantity_available
-                        FROM forever_item_price_history
-                        WHERE item_id = ANY(%s)
-                          AND ruleset_id = %s
-                          AND auction_house_id = %s
-                          AND auction_house_name ILIKE %s
-                        ORDER BY item_id, ruleset_id, auction_house_id, captured_at
-                    """,
-                    (
-                        item_ids,
-                        PVP_RULESET_ID,
-                        PVP_ALLIANCE_AUCTION_HOUSE_ID,
-                        "Alliance%",
-                    ),
-                )
-                for row in cursor.fetchall():
-                    (
-                        item_id,
-                        ruleset_id,
-                        auction_house_id,
-                        auction_house_name,
-                        captured_at,
-                        min_unit_price_copper,
-                        listing_count,
-                        quantity_available,
-                    ) = row
-                    history_by_item[item_id].append(
-                        {
-                            "ruleset_id": ruleset_id,
-                            "auction_house_id": auction_house_id,
-                            "auction_house_name": auction_house_name,
-                            "captured_at": captured_at.isoformat(),
-                            "min_unit_price_copper": min_unit_price_copper,
-                            "listing_count": listing_count,
-                            "quantity_available": quantity_available,
-                        }
-                    )
+                history_by_item = _read_price_history(cursor, item_ids, "7d")
     except psycopg.Error as error:
         logger.exception("Could not query the auction database.")
         raise HTTPException(
@@ -215,3 +239,27 @@ def search(q: str = Query(min_length=2, max_length=80)):
             for item in items
         ],
     }
+
+
+@app.get("/api/history/{item_id}")
+def history(item_id: int, history_range: str = Query("7d", alias="range")):
+    if item_id < 1:
+        raise HTTPException(status_code=422, detail="Item ID must be positive.")
+    if history_range not in HISTORY_RANGE_DAYS:
+        raise HTTPException(status_code=422, detail="Unsupported history range.")
+
+    settings = _settings()
+    try:
+        with _connect(settings) as connection:
+            with connection.cursor() as cursor:
+                history_by_item = _read_price_history(
+                    cursor, [item_id], history_range
+                )
+    except psycopg.Error as error:
+        logger.exception("Could not query the auction database.")
+        raise HTTPException(
+            status_code=503,
+            detail="Auction database is unavailable. Check the web service logs.",
+        ) from error
+
+    return {"item_id": item_id, "history": history_by_item[item_id]}

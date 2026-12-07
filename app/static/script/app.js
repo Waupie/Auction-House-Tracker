@@ -11,6 +11,7 @@ const historyRanges = [
   { id: "1y", label: "1 year", duration: 365 * 24 * 60 * 60 * 1000 },
   { id: "all", label: "All time", duration: null }
 ];
+const defaultHistoryRange = "7d";
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -105,13 +106,34 @@ function renderRangeButtons(item, section, selectedRange) {
     const control = element("button", range.label);
     control.type = "button";
     control.setAttribute("aria-pressed", String(range.id === selectedRange));
-    control.addEventListener("click", () => renderHistory(item, section, range.id));
+    control.addEventListener("click", async () => {
+      if (item.historyRange === range.id) return;
+      controls.querySelectorAll("button").forEach(button => {
+        button.disabled = true;
+      });
+      try {
+        const response = await fetch(
+          `/api/history/${item.item_id}?range=${encodeURIComponent(range.id)}`
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "History request failed.");
+        item.history = data.history;
+        item.historyRange = range.id;
+        status.textContent = "";
+        renderHistory(item, section, range.id);
+      } catch (error) {
+        status.textContent = `Could not load price history: ${error.message}`;
+        controls.querySelectorAll("button").forEach(button => {
+          button.disabled = false;
+        });
+      }
+    });
     controls.append(control);
   }
   return controls;
 }
 
-function renderHistory(item, section, selectedRange = "all") {
+function renderHistory(item, section, selectedRange = defaultHistoryRange) {
   const previousWrapper = section.querySelector(".history");
   if (previousWrapper) previousWrapper.remove();
 
@@ -119,6 +141,7 @@ function renderHistory(item, section, selectedRange = "all") {
   wrapper.append(element("h3", "Price history (lowest unit price)"));
   if (!item.history.length) {
     wrapper.append(element("p", "History will appear after snapshots are collected.", "empty"));
+    wrapper.append(renderRangeButtons(item, section, selectedRange));
     section.append(wrapper);
     return;
   }
@@ -348,6 +371,7 @@ function render(data) {
       Number(left.listings.length === 0) - Number(right.listings.length === 0)
   );
   for (const item of items) {
+    item.historyRange = defaultHistoryRange;
     const section = element("section", "", "item");
     const itemHeader = element("div", "", "item-header");
     if (item.image_url) {

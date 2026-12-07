@@ -71,10 +71,10 @@ unavailable icon does not prevent price results from loading.
 `forever_item_price_history` stores the lowest available unit price per item in
 each saved house snapshot, along with listing count and available quantity.
 Auction prices use buyouts; commodities use their unit prices. The search page
-charts all stored observations per item, ruleset, and house, with rolling
-24-hour, 7-day, 30-day, 90-day, 365-day, and all-time views. Vertical guides
-mark calendar-day, week, month, or year boundaries according to the selected
-range.
+initially loads the most recent 7 days and loads other ranges on demand. Charts
+offer rolling 24-hour, 7-day, 30-day, 90-day, 365-day, and all-time views.
+Vertical guides mark calendar-day, week, month, or year boundaries according
+to the selected range.
 On startup, the collector backfills the history table from retained snapshots
 that predate this feature. These are observed listing prices, not completed
 sale prices.
