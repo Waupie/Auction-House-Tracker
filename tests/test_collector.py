@@ -17,6 +17,7 @@ from app.database import (
     auction_count,
     backfill_price_history,
     normalized_listing_rows,
+    pending_item_category_ids,
     save_item_category,
     save_snapshot,
 )
@@ -256,6 +257,29 @@ class AuctionPayloadTests(unittest.TestCase):
             {"namespace": "static-forever-eu", "locale": "en_GB"},
         )
 
+    def test_uses_item_class_when_subclass_is_missing(self):
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "name": {"en_GB": "Unknown Item"},
+                    "item_class": {
+                        "id": 7,
+                        "name": {"en_GB": "Trade Goods"},
+                    },
+                }
+
+        class Session:
+            def get(self, *_args, **_kwargs):
+                return Response()
+
+        result = item_category(Session(), 100, "token")
+
+        self.assertEqual(result["item_name"], "Unknown Item")
+        self.assertEqual(result["category_name"], "Trade Goods")
+
     def test_item_icon_url_returns_none_when_media_has_no_icon(self):
         class Response:
             def raise_for_status(self):
@@ -386,6 +410,47 @@ class ItemCategoryPersistenceTests(unittest.TestCase):
         self.assertEqual(statements[0][1], (100, "Bolt of Cloth"))
         self.assertIn("UPDATE forever_item_categories", statements[1][0])
         self.assertEqual(connection.commits, 1)
+
+
+class PendingItemCategoryLookupTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self):
+            self.statement = None
+            self.params = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement, params):
+            self.statement = statement
+            self.params = params
+
+        def fetchall(self):
+            return [(100,)]
+
+    class Connection:
+        def __init__(self):
+            self.fake_cursor = PendingItemCategoryLookupTests.Cursor()
+
+        def cursor(self):
+            return self.fake_cursor
+
+    def test_includes_completed_items_without_cached_names(self):
+        connection = self.Connection()
+
+        item_ids = pending_item_category_ids(connection, 1000)
+
+        self.assertEqual(item_ids, [100])
+        self.assertIn("LEFT JOIN forever_items", connection.fake_cursor.statement)
+        self.assertIn(
+            "categories.lookup_state = 'complete'",
+            connection.fake_cursor.statement,
+        )
+        self.assertIn("items.name IS NULL", connection.fake_cursor.statement)
+        self.assertEqual(connection.fake_cursor.params, (1000,))
 
 
 class PriceHistoryBackfillTests(unittest.TestCase):

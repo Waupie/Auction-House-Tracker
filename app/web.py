@@ -35,7 +35,8 @@ CATEGORY_HEATMAP_METRICS = {
     "quantity": "Total quantity",
     "listings": "Number of listings",
 }
-INSIGHT_MIN_HISTORY_DAYS = 7
+HEATMAP_MIN_UNIT_PRICE_COPPER = 5_000
+INSIGHT_MIN_HISTORY_DAYS = 5
 INSIGHT_MIN_PERIOD_DAYS = 3
 INSIGHT_MIN_PRICE_GAP_PERCENT = 10
 STATIC_PATH = Path(__file__).parent / "static"
@@ -164,7 +165,7 @@ def insights():
                         FROM history
                         GROUP BY item_id
                         HAVING MAX(captured_at) - MIN(captured_at)
-                                   >= INTERVAL '7 days'
+                                   >= (%s * INTERVAL '1 day')
                            AND COUNT(DISTINCT capture_date) >= %s
                     ),
                     period_stats AS (
@@ -223,6 +224,7 @@ def insights():
                         PVP_ALLIANCE_AUCTION_HOUSE_ID,
                         "Alliance%",
                         INSIGHT_MIN_HISTORY_DAYS,
+                        INSIGHT_MIN_HISTORY_DAYS,
                         INSIGHT_MIN_PERIOD_DAYS,
                         INSIGHT_MIN_PRICE_GAP_PERCENT,
                     ),
@@ -259,7 +261,10 @@ def insights():
 
 
 @app.get("/api/category-heatmap")
-def category_heatmap(metric: str = Query("price")):
+def category_heatmap(
+    metric: str = Query("price"),
+    show_uncategorized: bool = Query(False),
+):
     if metric not in CATEGORY_HEATMAP_METRICS:
         raise HTTPException(
             status_code=422,
@@ -272,7 +277,12 @@ def category_heatmap(metric: str = Query("price")):
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT COALESCE(categories.category_name, 'Uncategorized'),
+                    SELECT COALESCE(
+                               categories.category_name,
+                               categories.item_subclass_name,
+                               categories.item_class_name,
+                               'Uncategorized'
+                           ),
                            listings.item_id,
                            COALESCE(items.name,
                                     'Item #' || listings.item_id::TEXT),
@@ -295,8 +305,25 @@ def category_heatmap(metric: str = Query("price")):
                       AND listings.ruleset_id = %s
                       AND listings.auction_house_id = %s
                       AND listings.auction_house_name ILIKE %s
-                    GROUP BY COALESCE(categories.category_name, 'Uncategorized'),
+                      AND (
+                          %s
+                          OR COALESCE(
+                                 categories.category_name,
+                                 categories.item_subclass_name,
+                                 categories.item_class_name,
+                                 'Uncategorized'
+                             ) <> 'Uncategorized'
+                      )
+                    GROUP BY COALESCE(
+                                 categories.category_name,
+                                 categories.item_subclass_name,
+                                 categories.item_class_name,
+                                 'Uncategorized'
+                             ),
                              listings.item_id, items.name
+                    HAVING MIN(listings.unit_price_copper)
+                               FILTER (WHERE listings.unit_price_copper > 0)
+                               > %s
                     ORDER BY 1, 3
                     """,
                     (
@@ -304,6 +331,8 @@ def category_heatmap(metric: str = Query("price")):
                         PVP_RULESET_ID,
                         PVP_ALLIANCE_AUCTION_HOUSE_ID,
                         "Alliance%",
+                        show_uncategorized,
+                        HEATMAP_MIN_UNIT_PRICE_COPPER,
                     ),
                 )
                 categories_by_name = {}
@@ -367,6 +396,8 @@ def category_heatmap(metric: str = Query("price")):
     return {
         "metric": metric,
         "metric_label": CATEGORY_HEATMAP_METRICS[metric],
+        "show_uncategorized": show_uncategorized,
+        "minimum_unit_price_copper": HEATMAP_MIN_UNIT_PRICE_COPPER,
         "categories": categories,
         "pending_item_count": sum(
             category["pending_item_count"] for category in categories
@@ -375,6 +406,72 @@ def category_heatmap(metric: str = Query("price")):
             latest_capture.isoformat() if latest_capture is not None else None
         ),
     }
+
+
+@app.get("/api/market-history")
+def market_history(history_range: str = Query("7d", alias="range")):
+    if history_range not in HISTORY_RANGE_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported history range.",
+        )
+
+    days = HISTORY_RANGE_DAYS[history_range]
+    range_filter = (
+        "AND captured_at >= NOW() - (%s * INTERVAL '1 day')"
+        if days is not None
+        else ""
+    )
+    params = [
+        REGION,
+        PVP_RULESET_ID,
+        PVP_ALLIANCE_AUCTION_HOUSE_ID,
+        "Alliance%",
+    ]
+    if days is not None:
+        params.append(days)
+
+    settings = _settings()
+    try:
+        with _connect(settings) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT snapshot_id,
+                           captured_at,
+                           SUM(
+                               min_unit_price_copper::NUMERIC
+                               * quantity_available
+                           ) AS estimated_value_copper,
+                           COUNT(*) AS item_count
+                    FROM forever_item_price_history
+                    WHERE region = %s
+                      AND ruleset_id = %s
+                      AND auction_house_id = %s
+                      AND auction_house_name ILIKE %s
+                      {range_filter}
+                    GROUP BY snapshot_id, captured_at
+                    ORDER BY captured_at
+                    """.format(range_filter=range_filter),
+                    tuple(params),
+                )
+                history = [
+                    {
+                        "captured_at": captured_at.isoformat(),
+                        "estimated_value_copper": int(estimated_value),
+                        "item_count": int(item_count),
+                    }
+                    for _snapshot_id, captured_at, estimated_value, item_count
+                    in cursor.fetchall()
+                ]
+    except psycopg.Error as error:
+        logger.exception("Could not query the auction market history.")
+        raise HTTPException(
+            status_code=503,
+            detail="Auction database is unavailable. Check the web service logs.",
+        ) from error
+
+    return {"range": history_range, "history": history}
 
 
 @app.get("/api/search")

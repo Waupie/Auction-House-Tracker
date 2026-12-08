@@ -30,7 +30,7 @@ from app.database import (
 
 
 logger = logging.getLogger("auction_collector")
-MAX_CATEGORY_LOOKUPS_PER_POLL = 250
+MAX_CATEGORY_LOOKUPS_PER_POLL = 1000
 
 
 def _house_name(entry):

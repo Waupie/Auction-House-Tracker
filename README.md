@@ -80,18 +80,24 @@ that predate this feature. These are observed listing prices, not completed
 sale prices.
 
 The home page compares hourly snapshot prices across four UTC day periods.
-It reports an item's cheapest and priciest median periods when at least seven
+It reports an item's cheapest and priciest median periods when at least five
 days of history are available, each period has observations on at least three
 days, and the median price gap is at least 10%. These patterns describe posted
 listing prices and are not guarantees of completed sales or profit.
+
+The market value graph estimates the total value of available inventory at
+each snapshot by multiplying each item's lowest unit price by its available
+quantity. It offers the same rolling time ranges as item price history.
 
 The category heatmap is a treemap of the latest saved Alliance snapshot,
 grouped by Blizzard item subclass (for example, Cloth or Cooking). Rectangle
 area represents available quantity; color and labels can show lowest unit
 price, quantity, or listing count. Select a category to zoom in on its items.
-Category metadata is fetched and cached by the collector, up to 250 items per
+Every view excludes items whose lowest current unit price is 50 silver or less.
+Category metadata is fetched and cached by the collector, up to 1,000 items per
 polling cycle; items with pending or unavailable metadata are grouped as
-Uncategorized.
+Uncategorized. Uncategorized items are hidden by default and can be included
+with the heatmap's "Show uncategorized" checkbox.
 
 ## Run tests
 

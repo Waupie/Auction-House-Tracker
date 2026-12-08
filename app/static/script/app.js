@@ -5,10 +5,15 @@ const status = document.querySelector("#status");
 const results = document.querySelector("#results");
 const insightsStatus = document.querySelector("#insights-status");
 const insightsResults = document.querySelector("#insights-results");
+const marketHistoryStatus = document.querySelector("#market-history-status");
+const marketHistoryResults = document.querySelector("#market-history-results");
 const heatmapStatus = document.querySelector("#heatmap-status");
 const heatmapResults = document.querySelector("#heatmap-results");
 const heatmapBreadcrumb = document.querySelector("#heatmap-breadcrumb");
 const heatmapMetric = document.querySelector("#heatmap-metric");
+const heatmapShowUncategorized = document.querySelector(
+  "#heatmap-show-uncategorized"
+);
 const historyRanges = [
   { id: "24h", label: "24 hours", duration: 24 * 60 * 60 * 1000 },
   { id: "7d", label: "7 days", duration: 7 * 24 * 60 * 60 * 1000 },
@@ -42,7 +47,7 @@ function renderInsights(patterns) {
   insightsResults.replaceChildren();
   if (!patterns.length) {
     insightsStatus.textContent =
-      "No repeatable price patterns meet the criteria yet. At least 7 days of history are needed.";
+      "No repeatable price patterns meet the criteria yet. At least 5 days of history are needed.";
     return;
   }
 
@@ -182,7 +187,12 @@ function svgElement(tag, attributes = {}) {
 }
 
 function addItemTile(svg, categoryName, item, bounds, metric, minimum, maximum) {
-  const group = svgElement("g", { class: "treemap-item" });
+  const group = svgElement("g", {
+    class: "treemap-item",
+    role: "button",
+    tabindex: 0,
+    "aria-label": `Search for ${item.name}`
+  });
   const rect = svgElement("rect", {
     x: bounds.x + 1,
     y: bounds.y + 1,
@@ -191,9 +201,21 @@ function addItemTile(svg, categoryName, item, bounds, metric, minimum, maximum) 
     fill: heatmapColor(heatmapValue(item, metric), metric, minimum, maximum)
   });
   const title = svgElement("title");
-  title.textContent = heatmapItemTitle(categoryName, item);
+  title.textContent =
+    `${heatmapItemTitle(categoryName, item)}\nClick to search for this item.`;
   rect.append(title);
   group.append(rect);
+  const searchForItem = () => {
+    input.value = item.name;
+    form.requestSubmit();
+  };
+  group.addEventListener("click", searchForItem);
+  group.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      searchForItem();
+    }
+  });
 
   if (bounds.width > 62 && bounds.height > 25) {
     const label = svgElement("text", {
@@ -330,7 +352,9 @@ function renderCategoryHeatmap(data) {
   if (!data.categories.length) {
     selectedHeatmapCategory = null;
     renderHeatmapBreadcrumb(null);
-    heatmapStatus.textContent = "No active listings were found in the latest snapshot.";
+    heatmapStatus.textContent =
+      `No active listings above ${gold(data.minimum_unit_price_copper)} `
+      + "were found in the latest snapshot.";
     return;
   }
 
@@ -356,6 +380,8 @@ function renderCategoryHeatmap(data) {
     : "unknown time";
   heatmapStatus.textContent =
     `${data.metric_label} | latest snapshot: ${snapshotTime}.`
+    + ` Only items with a lowest unit price above `
+    + `${gold(data.minimum_unit_price_copper)} are shown.`
     + (data.pending_item_count
       ? ` Category lookup is still pending for ${data.pending_item_count} item(s).`
       : "");
@@ -366,6 +392,7 @@ async function loadCategoryHeatmap() {
   try {
     const response = await fetch(
       `/api/category-heatmap?metric=${encodeURIComponent(heatmapMetric.value)}`
+      + `&show_uncategorized=${heatmapShowUncategorized.checked}`
     );
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Could not load category data.");
@@ -379,6 +406,7 @@ async function loadCategoryHeatmap() {
 }
 
 heatmapMetric.addEventListener("change", loadCategoryHeatmap);
+heatmapShowUncategorized.addEventListener("change", loadCategoryHeatmap);
 
 function chartBoundaryUnit(rangeId, timeSpan) {
   if (rangeId === "24h" || rangeId === "7d") return "day";
@@ -450,6 +478,122 @@ function appendChartTimeBoundaries(chart, rangeId, firstTime, lastTime, left, ri
       label.textContent = String(date.getFullYear());
     }
     chart.append(label);
+  }
+}
+
+function renderMarketHistory(data) {
+  marketHistoryResults.replaceChildren();
+  const controls = element("div", "", "chart-ranges");
+  for (const range of historyRanges) {
+    const control = element("button", range.label);
+    control.type = "button";
+    control.setAttribute("aria-pressed", String(range.id === data.range));
+    control.addEventListener("click", () => loadMarketHistory(range.id));
+    controls.append(control);
+  }
+  marketHistoryResults.append(controls);
+
+  if (!data.history.length) {
+    marketHistoryStatus.textContent =
+      "No auction market history has been recorded for this range.";
+    return;
+  }
+
+  marketHistoryStatus.textContent =
+    `Estimated market value from ${data.history.length} saved snapshots.`;
+  const chart = document.createElementNS(heatmapSvgNamespace, "svg");
+  chart.setAttribute("class", "chart");
+  chart.setAttribute("viewBox", "0 0 760 220");
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", "Estimated total Auction House inventory value");
+
+  const left = 78;
+  const right = 744;
+  const top = 18;
+  const bottom = 178;
+  const values = data.history.map(point => point.estimated_value_copper);
+  const timestamps = data.history.map(
+    point => new Date(point.captured_at).getTime()
+  );
+  const minimum = values.reduce((lowest, value) => Math.min(lowest, value), Infinity);
+  const maximum = values.reduce((highest, value) => Math.max(highest, value), -Infinity);
+  const padding = Math.max((maximum - minimum) * 0.08, maximum * 0.02, 1);
+  const low = Math.max(0, minimum - padding);
+  const high = maximum + padding;
+  const firstTime = timestamps[0];
+  const lastTime = timestamps[timestamps.length - 1];
+  const timeSpan = lastTime - firstTime;
+  const ySpan = high - low;
+  const coordinates = data.history.map((point, index) => {
+    const x = timeSpan
+      ? left + ((timestamps[index] - firstTime) / timeSpan) * (right - left)
+      : (left + right) / 2;
+    const y = bottom
+      - ((point.estimated_value_copper - low) / ySpan) * (bottom - top);
+    return { x, y };
+  });
+
+  for (const [value, y] of [[high, top], [low, bottom]]) {
+    const grid = document.createElementNS(heatmapSvgNamespace, "line");
+    grid.setAttribute("x1", String(left));
+    grid.setAttribute("x2", String(right));
+    grid.setAttribute("y1", String(y));
+    grid.setAttribute("y2", String(y));
+    grid.setAttribute("class", "chart-grid");
+    chart.append(grid);
+
+    const label = document.createElementNS(heatmapSvgNamespace, "text");
+    label.setAttribute("x", "4");
+    label.setAttribute("y", String(y + 4));
+    label.setAttribute("class", "chart-label");
+    label.textContent = gold(Math.round(value));
+    chart.append(label);
+  }
+
+  appendChartTimeBoundaries(
+    chart, data.range, firstTime, lastTime, left, right, top, bottom
+  );
+
+  const line = document.createElementNS(heatmapSvgNamespace, "polyline");
+  line.setAttribute(
+    "points",
+    coordinates.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ")
+  );
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "#d7a84a");
+  line.setAttribute("stroke-width", "2.5");
+  chart.append(line);
+
+  for (const [index, point] of coordinates.entries()) {
+    const marker = document.createElementNS(heatmapSvgNamespace, "circle");
+    marker.setAttribute("cx", String(point.x));
+    marker.setAttribute("cy", String(point.y));
+    marker.setAttribute("r", "3");
+    marker.setAttribute("class", "chart-point");
+    const title = document.createElementNS(heatmapSvgNamespace, "title");
+    title.textContent =
+      `${new Date(timestamps[index]).toLocaleString()} - `
+      + `${gold(values[index])} (${data.history[index].item_count} item types)`;
+    marker.append(title);
+    chart.append(marker);
+  }
+  marketHistoryResults.append(chart);
+}
+
+async function loadMarketHistory(range = defaultHistoryRange) {
+  marketHistoryStatus.textContent = "Loading market history...";
+  try {
+    const response = await fetch(
+      `/api/market-history?range=${encodeURIComponent(range)}`
+    );
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || "Could not load market history.");
+    }
+    renderMarketHistory(data);
+  } catch (error) {
+    marketHistoryResults.replaceChildren();
+    marketHistoryStatus.textContent = error.message;
   }
 }
 
@@ -782,6 +926,7 @@ form.addEventListener("submit", async event => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Search failed.");
     render(data);
+    await loadCategoryHeatmap();
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -790,4 +935,5 @@ form.addEventListener("submit", async event => {
 });
 
 loadInsights();
+loadMarketHistory();
 loadCategoryHeatmap();

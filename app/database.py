@@ -163,7 +163,13 @@ def pending_item_category_ids(connection, limit):
             FROM forever_item_categories AS categories
             JOIN forever_current_listings AS listings
               ON listings.item_id = categories.item_id
+            LEFT JOIN forever_items AS items
+              ON items.item_id = categories.item_id
             WHERE categories.lookup_state = 'pending'
+               OR (
+                   categories.lookup_state = 'complete'
+                   AND items.name IS NULL
+               )
             ORDER BY categories.item_id
             LIMIT %s
             """,

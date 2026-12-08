@@ -67,6 +67,9 @@ td.price { color: #f0c768; font-variant-numeric: tabular-nums; white-space: nowr
 .treemap-category-label { fill: #f6f7fa; font-size: 14px; font-weight: 700; pointer-events: none; }
 .treemap-category rect[role="button"] { cursor: pointer; }
 .treemap-category rect[role="button"]:focus { stroke: #fff; stroke-width: 3; }
+.treemap-item { cursor: pointer; }
+.treemap-item:focus { outline: none; }
+.treemap-item:focus rect { stroke: #fff; stroke-width: 3; }
 .treemap-item rect { stroke: #171a20; stroke-width: 2; }
 .treemap-item:hover rect { stroke: #fff; stroke-width: 3; }
 .treemap-item-label { fill: #fff; font-size: 12px; font-weight: 600; pointer-events: none; }
