@@ -58,6 +58,21 @@ def initialize_database(connection):
         )
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS forever_item_categories (
+                item_id INTEGER PRIMARY KEY,
+                item_class_id INTEGER,
+                item_class_name TEXT,
+                item_subclass_id INTEGER,
+                item_subclass_name TEXT,
+                category_name TEXT,
+                lookup_state TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (lookup_state IN ('pending', 'complete', 'unavailable')),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        cursor.execute(
+            """
             CREATE TABLE IF NOT EXISTS forever_current_listings (
                 snapshot_id BIGINT NOT NULL
                     REFERENCES forever_auction_snapshots (id) ON DELETE CASCADE,
@@ -121,8 +136,86 @@ def initialize_database(connection):
                 (item_id, ruleset_id, auction_house_id, captured_at DESC)
             """
         )
+        cursor.execute(
+            """
+            CREATE INDEX IF NOT EXISTS forever_item_category_pending_idx
+            ON forever_item_categories (lookup_state, item_id)
+            """
+        )
+        cursor.execute(
+            """
+            INSERT INTO forever_item_categories (item_id)
+            SELECT DISTINCT item_id
+            FROM forever_current_listings
+            WHERE TRUE
+            ON CONFLICT (item_id) DO NOTHING
+            """
+        )
     connection.commit()
     backfill_price_history(connection)
+
+
+def pending_item_category_ids(connection, limit):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT DISTINCT categories.item_id
+            FROM forever_item_categories AS categories
+            JOIN forever_current_listings AS listings
+              ON listings.item_id = categories.item_id
+            LEFT JOIN forever_items AS items
+              ON items.item_id = categories.item_id
+            WHERE categories.lookup_state = 'pending'
+               OR (
+                   categories.lookup_state = 'complete'
+                   AND items.name IS NULL
+               )
+            ORDER BY categories.item_id
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        return [row[0] for row in cursor.fetchall()]
+
+
+def save_item_category(connection, item_id, category, lookup_state="complete"):
+    if lookup_state not in ("complete", "unavailable"):
+        raise ValueError("Unsupported item category lookup state.")
+    with connection.cursor() as cursor:
+        item_name = category.get("item_name")
+        if item_name:
+            cursor.execute(
+                """
+                INSERT INTO forever_items (item_id, name)
+                VALUES (%s, %s)
+                ON CONFLICT (item_id) DO UPDATE
+                SET name = EXCLUDED.name, updated_at = NOW()
+                """,
+                (item_id, item_name),
+            )
+        cursor.execute(
+            """
+            UPDATE forever_item_categories
+            SET item_class_id = %s,
+                item_class_name = %s,
+                item_subclass_id = %s,
+                item_subclass_name = %s,
+                category_name = %s,
+                lookup_state = %s,
+                updated_at = NOW()
+            WHERE item_id = %s
+            """,
+            (
+                category.get("item_class_id"),
+                category.get("item_class_name"),
+                category.get("item_subclass_id"),
+                category.get("item_subclass_name"),
+                category.get("category_name", "Uncategorized"),
+                lookup_state,
+                item_id,
+            ),
+        )
+    connection.commit()
 
 
 def _integer(value, description, required=False):
@@ -401,6 +494,17 @@ def save_snapshot(
                 """,
                 history_rows,
             )
+        cursor.executemany(
+            """
+            INSERT INTO forever_item_categories (item_id)
+            VALUES (%s)
+            ON CONFLICT (item_id) DO NOTHING
+            """,
+            [
+                (item_id,)
+                for item_id in sorted({listing[2] for listing in listings})
+            ],
+        )
         cursor.execute(
             """
             UPDATE forever_auction_snapshots

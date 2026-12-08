@@ -10,6 +10,40 @@
   <main>
     <h1>WoW Forever Auction Search</h1>
     <p class="muted">Cheapest listings and price history for the Alliance Auction House on the PvP ruleset.</p>
+    <section id="market-history" class="insights">
+      <h2>Estimated Auction House Market Value</h2>
+      <p id="market-history-status" class="muted">Loading market history...</p>
+      <div id="market-history-results"></div>
+      <p class="muted">Estimate sums each item's lowest unit price multiplied by its available quantity. It is not completed sales value.</p>
+    </section>
+    <section id="category-heatmap" class="category-heatmap">
+      <div class="heatmap-header">
+        <div class="heatmap-title">
+          <h2>Auction House Heatmap</h2>
+          <p id="heatmap-breadcrumb" class="heatmap-breadcrumb"></p>
+          <p id="heatmap-status" class="muted">Loading current categories...</p>
+        </div>
+        <label for="heatmap-metric">Show
+          <select id="heatmap-metric">
+            <option value="price">Lowest unit price</option>
+            <option value="quantity">Total quantity</option>
+            <option value="listings">Number of listings</option>
+          </select>
+        </label>
+        <label for="heatmap-show-uncategorized">
+          <input id="heatmap-show-uncategorized" type="checkbox">
+          Show uncategorized
+        </label>
+      </div>
+      <div id="heatmap-results" class="heatmap-treemap"></div>
+      <p class="muted">Only items with a lowest unit price above 50 silver are shown in every view. Rectangle area represents quantity available. The selected metric controls tile color and value. Select a category to zoom in. Based on active listings, not completed sales.</p>
+    </section>
+    <section id="insights" class="insights">
+      <h2>Price patterns</h2>
+      <p id="insights-status" class="muted">Analyzing saved snapshots...</p>
+      <div id="insights-results" class="insight-list"></div>
+      <p class="muted">Patterns use lowest posted listing prices in UTC, not completed sales, and do not guarantee profit.</p>
+    </section>
     <form id="search-form">
       <input id="query" type="search" minlength="2" maxlength="80"
              placeholder="Search an item, e.g. Whimsyfin" required>

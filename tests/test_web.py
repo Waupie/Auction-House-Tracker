@@ -19,7 +19,55 @@ class SearchRouteTests(unittest.TestCase):
 
         def execute(self, statement, _params):
             self.connection.statements.append((statement, _params))
-            if "forever_item_price_history" in statement:
+            if "percentile_cont" in statement:
+                self.results = [
+                    (
+                        100,
+                        "Whimsyfin",
+                        "Morning (06-11 UTC)",
+                        300.0,
+                        21,
+                        7,
+                        "Evening (18-23 UTC)",
+                        350.0,
+                        21,
+                        7,
+                        16.67,
+                    )
+                ]
+            elif "forever_item_categories" in statement:
+                self.results = [
+                    (
+                        "Cloth",
+                        100,
+                        "Bolt of Cloth",
+                        5250,
+                        120,
+                        6,
+                        0,
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    ),
+                    (
+                        "Cooking",
+                        200,
+                        "Cooking Herb",
+                        5400,
+                        80,
+                        3,
+                        2,
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    ),
+                ]
+            elif "estimated_value_copper" in statement:
+                self.results = [
+                    (
+                        15,
+                        datetime(2025, 1, 1, tzinfo=timezone.utc),
+                        1_234_000,
+                        2,
+                    )
+                ]
+            elif "forever_item_price_history" in statement:
                 self.results = [
                     (
                         100,
@@ -142,6 +190,23 @@ class SearchRouteTests(unittest.TestCase):
 
     @patch("app.web._connect", return_value=Connection())
     @patch("app.web._settings", return_value=object())
+    def test_insights_reports_price_patterns_with_minimum_history(
+        self, _settings, _connect
+    ):
+        result = web.insights()
+
+        self.assertEqual(result["minimum_history_days"], 5)
+        self.assertEqual(result["minimum_period_days"], 3)
+        self.assertEqual(result["minimum_price_gap_percent"], 10)
+        self.assertEqual(result["patterns"][0]["item_name"], "Whimsyfin")
+        self.assertEqual(result["patterns"][0]["gap_percent"], 16.67)
+        query, params = _connect.return_value.statements[0]
+        self.assertIn("MAX(captured_at) - MIN(captured_at)", query)
+        self.assertIn("percentile_cont(0.5)", query)
+        self.assertEqual(params[-4:], (5, 5, 3, 10))
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
     def test_history_route_uses_all_saved_points_only_when_requested(
         self, _settings, _connect
     ):
@@ -167,6 +232,87 @@ class SearchRouteTests(unittest.TestCase):
     def test_rejects_queries_with_fewer_than_two_non_space_characters(self):
         with self.assertRaises(HTTPException) as raised:
             web.search("  ")
+
+        self.assertEqual(raised.exception.status_code, 422)
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_category_heatmap_returns_categories_and_pending_lookup_count(
+        self, _settings, connect
+    ):
+        result = web.category_heatmap(metric="price")
+
+        self.assertEqual(result["metric"], "price")
+        self.assertEqual(result["metric_label"], "Lowest unit price")
+        self.assertEqual(result["minimum_unit_price_copper"], 5000)
+        self.assertFalse(result["show_uncategorized"])
+        self.assertEqual(result["pending_item_count"], 2)
+        self.assertEqual(result["categories"][0]["name"], "Cloth")
+        self.assertEqual(
+            result["categories"][0]["lowest_unit_price_copper"], 5250
+        )
+        self.assertEqual(result["categories"][0]["quantity"], 120)
+        self.assertEqual(result["categories"][0]["listing_count"], 6)
+        self.assertEqual(
+            result["categories"][0]["items"][0]["name"], "Bolt of Cloth"
+        )
+        query, params = connect.return_value.statements[0]
+        self.assertIn("forever_item_categories", query)
+        self.assertIn("categories.item_class_name", query)
+        self.assertIn("HAVING MIN(listings.unit_price_copper)", query)
+        self.assertIn("OR COALESCE(", query)
+        self.assertEqual(
+            params,
+            ("eu", 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", False, 5000),
+        )
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_category_heatmap_can_include_uncategorized_items(
+        self, _settings, connect
+    ):
+        result = web.category_heatmap(show_uncategorized=True)
+
+        self.assertTrue(result["show_uncategorized"])
+        _query, params = connect.return_value.statements[0]
+        self.assertEqual(params[-2:], (True, 5000))
+
+    def test_category_heatmap_rejects_unknown_metric(self):
+        with self.assertRaises(HTTPException) as raised:
+            web.category_heatmap(metric="average")
+
+        self.assertEqual(raised.exception.status_code, 422)
+
+    @patch("app.web._connect", return_value=Connection())
+    @patch("app.web._settings", return_value=object())
+    def test_market_history_returns_estimated_inventory_value_for_range(
+        self, _settings, connect
+    ):
+        result = web.market_history(history_range="7d")
+
+        self.assertEqual(result["range"], "7d")
+        self.assertEqual(
+            result["history"],
+            [
+                {
+                    "captured_at": "2025-01-01T00:00:00+00:00",
+                    "estimated_value_copper": 1_234_000,
+                    "item_count": 2,
+                }
+            ],
+        )
+        query, params = connect.return_value.statements[0]
+        self.assertIn("SUM(", query)
+        self.assertIn("quantity_available", query)
+        self.assertIn("GROUP BY snapshot_id, captured_at", query)
+        self.assertEqual(
+            params,
+            ("eu", 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", 7),
+        )
+
+    def test_market_history_rejects_unknown_range(self):
+        with self.assertRaises(HTTPException) as raised:
+            web.market_history(history_range="2y")
 
         self.assertEqual(raised.exception.status_code, 422)
 

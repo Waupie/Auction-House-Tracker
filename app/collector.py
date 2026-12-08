@@ -12,6 +12,7 @@ from app.blizzard import (
     create_http_session,
     fetch_json,
     get_access_token,
+    item_category,
     rulesets,
 )
 from app.config import (
@@ -22,15 +23,72 @@ from app.config import (
 from app.database import (
     auction_count,
     initialize_database,
+    pending_item_category_ids,
+    save_item_category,
     save_snapshot,
 )
 
 
 logger = logging.getLogger("auction_collector")
+MAX_CATEGORY_LOOKUPS_PER_POLL = 1000
 
 
 def _house_name(entry):
     return _localized_name(entry.get("name")) or "Auction house"
+
+
+def update_item_categories(session, connection, token):
+    item_ids = pending_item_category_ids(
+        connection, MAX_CATEGORY_LOOKUPS_PER_POLL
+    )
+    updated = 0
+    for item_id in item_ids:
+        try:
+            category = item_category(session, item_id, token)
+        except requests.HTTPError as error:
+            if error.response is None or error.response.status_code != 404:
+                logger.warning(
+                    "Could not retrieve category for item %s; it will be "
+                    "retried during the next poll.",
+                    item_id,
+                    exc_info=True,
+                )
+                break
+            logger.warning(
+                "Blizzard has no item data for item %s; it will be grouped "
+                "as Uncategorized.",
+                item_id,
+            )
+            category = {"category_name": "Uncategorized"}
+            save_item_category(
+                connection, item_id, category, lookup_state="unavailable"
+            )
+            updated += 1
+            continue
+        except requests.RequestException:
+            logger.warning(
+                "Could not retrieve category for item %s; it will be "
+                "retried during the next poll.",
+                item_id,
+                exc_info=True,
+            )
+            break
+        except ValueError:
+            logger.exception(
+                "Blizzard returned invalid category data for item %s; it "
+                "will be grouped as Uncategorized.",
+                item_id,
+            )
+            category = {"category_name": "Uncategorized"}
+            save_item_category(
+                connection, item_id, category, lookup_state="unavailable"
+            )
+        else:
+            save_item_category(connection, item_id, category)
+        updated += 1
+
+    if updated:
+        logger.info("Cached categories for %s items.", updated)
 
 
 def collect_once(session, connection, settings):
@@ -128,6 +186,7 @@ def collect_once(session, connection, settings):
                     house_id,
                 )
 
+    update_item_categories(session, connection, token)
     return saved, failed, attempted
 
 

@@ -3,6 +3,17 @@ const input = document.querySelector("#query");
 const button = document.querySelector("#submit");
 const status = document.querySelector("#status");
 const results = document.querySelector("#results");
+const insightsStatus = document.querySelector("#insights-status");
+const insightsResults = document.querySelector("#insights-results");
+const marketHistoryStatus = document.querySelector("#market-history-status");
+const marketHistoryResults = document.querySelector("#market-history-results");
+const heatmapStatus = document.querySelector("#heatmap-status");
+const heatmapResults = document.querySelector("#heatmap-results");
+const heatmapBreadcrumb = document.querySelector("#heatmap-breadcrumb");
+const heatmapMetric = document.querySelector("#heatmap-metric");
+const heatmapShowUncategorized = document.querySelector(
+  "#heatmap-show-uncategorized"
+);
 const historyRanges = [
   { id: "24h", label: "24 hours", duration: 24 * 60 * 60 * 1000 },
   { id: "7d", label: "7 days", duration: 7 * 24 * 60 * 60 * 1000 },
@@ -12,6 +23,11 @@ const historyRanges = [
   { id: "all", label: "All time", duration: null }
 ];
 const defaultHistoryRange = "7d";
+const heatmapSvgNamespace = "http://www.w3.org/2000/svg";
+const heatmapWidth = 1200;
+const heatmapHeight = 680;
+let selectedHeatmapCategory = null;
+let categoryHeatmapData = null;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -26,6 +42,371 @@ function gold(copper) {
   const copperCoins = copper % 100;
   return `${goldCoins}g ${silverCoins}s ${copperCoins}c`;
 }
+
+function renderInsights(patterns) {
+  insightsResults.replaceChildren();
+  if (!patterns.length) {
+    insightsStatus.textContent =
+      "No repeatable price patterns meet the criteria yet. At least 5 days of history are needed.";
+    return;
+  }
+
+  insightsStatus.textContent =
+    "Recurring time-of-day differences of at least 10%, ranked by price gap.";
+  for (const pattern of patterns) {
+    const card = element("article", "", "insight-card");
+    const title = element(
+      "h3",
+      `${pattern.item_name} (Item ID ${pattern.item_id})`
+    );
+    const summary = element(
+      "p",
+      `Typically ${pattern.gap_percent.toFixed(1)}% cheaper in ${pattern.cheaper_period} than ${pattern.pricier_period}.`,
+      "insight-summary"
+    );
+    const details = element(
+      "p",
+      `Median: ${gold(Math.round(pattern.cheaper_median_price_copper))} vs ${gold(Math.round(pattern.pricier_median_price_copper))}. `
+        + `${pattern.cheaper_observations} and ${pattern.pricier_observations} snapshots across `
+        + `${pattern.cheaper_active_days} and ${pattern.pricier_active_days} days.`
+    );
+    card.append(title, summary, details);
+    insightsResults.append(card);
+  }
+}
+
+async function loadInsights() {
+  try {
+    const response = await fetch("/api/insights");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not load price patterns.");
+    renderInsights(data.patterns);
+  } catch (error) {
+    insightsResults.replaceChildren();
+    insightsStatus.textContent = error.message;
+  }
+}
+
+function heatmapValue(category, metric) {
+  if (metric === "price") return category.lowest_unit_price_copper;
+  if (metric === "quantity") return category.quantity;
+  return category.listing_count;
+}
+
+function heatmapValueText(item, metric) {
+  if (metric === "price") {
+    return item.lowest_unit_price_copper === null
+      ? "No priced listings"
+      : gold(item.lowest_unit_price_copper);
+  }
+  if (metric === "quantity") {
+    return `${new Intl.NumberFormat().format(item.quantity)} units`;
+  }
+  return `${new Intl.NumberFormat().format(item.listing_count)} listings`;
+}
+
+function heatmapColor(value, metric, minimum, maximum) {
+  if (!Number.isFinite(value)) return "rgb(65, 70, 83)";
+  const intensity = maximum > minimum
+    ? (value - minimum) / (maximum - minimum)
+    : 0.5;
+  const low = metric === "price" ? [38, 132, 88] : [38, 49, 82];
+  const high = metric === "price" ? [177, 57, 65] : [62, 157, 121];
+  const color = low.map((channel, index) =>
+    Math.round(channel + (high[index] - channel) * intensity)
+  );
+  return `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+}
+
+function heatmapItemTitle(category, item) {
+  const price = item.lowest_unit_price_copper === null
+    ? "No priced listings"
+    : `Lowest unit price: ${gold(item.lowest_unit_price_copper)}`;
+  return `${category} > ${item.name} (Item ID ${item.item_id})\n`
+    + `${price}\n`
+    + `Quantity: ${new Intl.NumberFormat().format(item.quantity)}\n`
+    + `Listings: ${new Intl.NumberFormat().format(item.listing_count)}`;
+}
+
+function layoutTreemap(entries, x, y, width, height) {
+  if (!entries.length || width <= 0 || height <= 0) return [];
+  const sortedEntries = [...entries].sort(
+    (left, right) => right.quantity - left.quantity
+  );
+  if (sortedEntries.length === 1) {
+    return [{ entry: sortedEntries[0], x, y, width, height }];
+  }
+
+  const weights = sortedEntries.map(entry => Math.max(entry.quantity, 1));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let splitIndex = 0;
+  let firstWeight = weights[0];
+  while (
+    splitIndex < sortedEntries.length - 2
+    && firstWeight < totalWeight / 2
+  ) {
+    splitIndex += 1;
+    firstWeight += weights[splitIndex];
+  }
+
+  const firstEntries = sortedEntries.slice(0, splitIndex + 1);
+  const secondEntries = sortedEntries.slice(splitIndex + 1);
+  const ratio = firstWeight / totalWeight;
+  if (width >= height) {
+    const firstWidth = width * ratio;
+    return [
+      ...layoutTreemap(firstEntries, x, y, firstWidth, height),
+      ...layoutTreemap(
+        secondEntries, x + firstWidth, y, width - firstWidth, height
+      )
+    ];
+  }
+  const firstHeight = height * ratio;
+  return [
+    ...layoutTreemap(firstEntries, x, y, width, firstHeight),
+    ...layoutTreemap(
+      secondEntries, x, y + firstHeight, width, height - firstHeight
+    )
+  ];
+}
+
+function fitTreemapLabel(text, width, fontSize) {
+  const maxCharacters = Math.floor((width - 10) / (fontSize * 0.58));
+  if (maxCharacters < 1) return "";
+  return text.length > maxCharacters
+    ? `${text.slice(0, Math.max(1, maxCharacters - 3))}...`
+    : text;
+}
+
+function svgElement(tag, attributes = {}) {
+  const node = document.createElementNS(heatmapSvgNamespace, tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    node.setAttribute(name, String(value));
+  }
+  return node;
+}
+
+function addItemTile(svg, categoryName, item, bounds, metric, minimum, maximum) {
+  const group = svgElement("g", {
+    class: "treemap-item",
+    role: "button",
+    tabindex: 0,
+    "aria-label": `Search for ${item.name}`
+  });
+  const rect = svgElement("rect", {
+    x: bounds.x + 1,
+    y: bounds.y + 1,
+    width: Math.max(0, bounds.width - 2),
+    height: Math.max(0, bounds.height - 2),
+    fill: heatmapColor(heatmapValue(item, metric), metric, minimum, maximum)
+  });
+  const title = svgElement("title");
+  title.textContent =
+    `${heatmapItemTitle(categoryName, item)}\nClick to search for this item.`;
+  rect.append(title);
+  group.append(rect);
+  const searchForItem = () => {
+    input.value = item.name;
+    form.requestSubmit();
+  };
+  group.addEventListener("click", searchForItem);
+  group.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      searchForItem();
+    }
+  });
+
+  if (bounds.width > 62 && bounds.height > 25) {
+    const label = svgElement("text", {
+      x: bounds.x + 6,
+      y: bounds.y + 16,
+      class: "treemap-item-label"
+    });
+    label.textContent = fitTreemapLabel(item.name, bounds.width, 12);
+    group.append(label);
+    if (bounds.width > 85 && bounds.height > 42) {
+      const value = svgElement("text", {
+        x: bounds.x + 6,
+        y: bounds.y + 32,
+        class: "treemap-item-value"
+      });
+      value.textContent = fitTreemapLabel(
+        heatmapValueText(item, metric), bounds.width, 11
+      );
+      group.append(value);
+    }
+  }
+  svg.append(group);
+}
+
+function drawItemTreemap(svg, category, metric) {
+  const values = category.items
+    .map(item => heatmapValue(item, metric))
+    .filter(Number.isFinite);
+  const minimum = values.length ? Math.min(...values) : 0;
+  const maximum = values.length ? Math.max(...values) : 0;
+  for (const bounds of layoutTreemap(
+    category.items, 2, 2, heatmapWidth - 4, heatmapHeight - 4
+  )) {
+    addItemTile(
+      svg, category.name, bounds.entry, bounds, metric, minimum, maximum
+    );
+  }
+}
+
+function drawCategoryTreemap(svg, categories, metric) {
+  const values = categories
+    .map(category => heatmapValue(category, metric))
+    .filter(Number.isFinite);
+  const minimum = values.length ? Math.min(...values) : 0;
+  const maximum = values.length ? Math.max(...values) : 0;
+  for (const bounds of layoutTreemap(
+    categories, 2, 2, heatmapWidth - 4, heatmapHeight - 4
+  )) {
+    const category = bounds.entry;
+    const group = svgElement("g", { class: "treemap-category" });
+    const background = svgElement("rect", {
+      x: bounds.x + 1,
+      y: bounds.y + 1,
+      width: Math.max(0, bounds.width - 2),
+      height: Math.max(0, bounds.height - 2),
+      fill: "#202531"
+    });
+    group.append(background);
+
+    const headerHeight = Math.min(25, bounds.height);
+    const header = svgElement("rect", {
+      x: bounds.x + 1,
+      y: bounds.y + 1,
+      width: Math.max(0, bounds.width - 2),
+      height: Math.max(0, headerHeight - 1),
+      fill: heatmapColor(heatmapValue(category, metric), metric, minimum, maximum),
+      tabindex: 0,
+      role: "button",
+      "aria-label": `Open ${category.name} category`
+    });
+    const categoryTitle = svgElement("title");
+    categoryTitle.textContent =
+      `${category.name}: ${heatmapValueText(category, metric)} `
+      + `(${new Intl.NumberFormat().format(category.items.length)} item types)`;
+    header.append(categoryTitle);
+    group.append(header);
+    if (bounds.width > 65 && headerHeight > 17) {
+      const label = svgElement("text", {
+        x: bounds.x + 7,
+        y: bounds.y + 17,
+        class: "treemap-category-label"
+      });
+      label.textContent = fitTreemapLabel(category.name, bounds.width, 13);
+      group.append(label);
+    }
+    svg.append(group);
+
+    const openCategory = () => {
+      selectedHeatmapCategory = category.name;
+      renderCategoryHeatmap(categoryHeatmapData);
+    };
+    header.addEventListener("click", openCategory);
+    header.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openCategory();
+      }
+    });
+
+    const itemTop = bounds.y + headerHeight;
+    const itemHeight = bounds.height - headerHeight;
+    for (const itemBounds of layoutTreemap(
+      category.items,
+      bounds.x + 2,
+      itemTop,
+      bounds.width - 4,
+      itemHeight
+    )) {
+      addItemTile(
+        svg, category.name, itemBounds.entry, itemBounds,
+        metric, minimum, maximum
+      );
+    }
+  }
+}
+
+function renderHeatmapBreadcrumb(categoryName) {
+  heatmapBreadcrumb.replaceChildren();
+  if (!categoryName) {
+    heatmapBreadcrumb.textContent = "All categories";
+    return;
+  }
+  const allButton = element("button", "All");
+  allButton.addEventListener("click", () => {
+    selectedHeatmapCategory = null;
+    renderCategoryHeatmap(categoryHeatmapData);
+  });
+  heatmapBreadcrumb.append(allButton, element("span", ` > ${categoryName}`));
+}
+
+function renderCategoryHeatmap(data) {
+  categoryHeatmapData = data;
+  heatmapResults.replaceChildren();
+  if (!data.categories.length) {
+    selectedHeatmapCategory = null;
+    renderHeatmapBreadcrumb(null);
+    heatmapStatus.textContent =
+      `No active listings above ${gold(data.minimum_unit_price_copper)} `
+      + "were found in the latest snapshot.";
+    return;
+  }
+
+  const category = data.categories.find(
+    entry => entry.name === selectedHeatmapCategory
+  );
+  if (selectedHeatmapCategory && !category) selectedHeatmapCategory = null;
+  renderHeatmapBreadcrumb(selectedHeatmapCategory);
+  const svg = svgElement("svg", {
+    viewBox: `0 0 ${heatmapWidth} ${heatmapHeight}`,
+    role: "img",
+    "aria-label": "Auction House category treemap"
+  });
+  if (selectedHeatmapCategory && category) {
+    drawItemTreemap(svg, category, data.metric);
+  } else {
+    drawCategoryTreemap(svg, data.categories, data.metric);
+  }
+  heatmapResults.append(svg);
+
+  const snapshotTime = data.captured_at
+    ? new Date(data.captured_at).toLocaleString()
+    : "unknown time";
+  heatmapStatus.textContent =
+    `${data.metric_label} | latest snapshot: ${snapshotTime}.`
+    + ` Only items with a lowest unit price above `
+    + `${gold(data.minimum_unit_price_copper)} are shown.`
+    + (data.pending_item_count
+      ? ` Category lookup is still pending for ${data.pending_item_count} item(s).`
+      : "");
+}
+
+async function loadCategoryHeatmap() {
+  heatmapMetric.disabled = true;
+  try {
+    const response = await fetch(
+      `/api/category-heatmap?metric=${encodeURIComponent(heatmapMetric.value)}`
+      + `&show_uncategorized=${heatmapShowUncategorized.checked}`
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not load category data.");
+    renderCategoryHeatmap(data);
+  } catch (error) {
+    heatmapResults.replaceChildren();
+    heatmapStatus.textContent = error.message;
+  } finally {
+    heatmapMetric.disabled = false;
+  }
+}
+
+heatmapMetric.addEventListener("change", loadCategoryHeatmap);
+heatmapShowUncategorized.addEventListener("change", loadCategoryHeatmap);
 
 function chartBoundaryUnit(rangeId, timeSpan) {
   if (rangeId === "24h" || rangeId === "7d") return "day";
@@ -97,6 +478,122 @@ function appendChartTimeBoundaries(chart, rangeId, firstTime, lastTime, left, ri
       label.textContent = String(date.getFullYear());
     }
     chart.append(label);
+  }
+}
+
+function renderMarketHistory(data) {
+  marketHistoryResults.replaceChildren();
+  const controls = element("div", "", "chart-ranges");
+  for (const range of historyRanges) {
+    const control = element("button", range.label);
+    control.type = "button";
+    control.setAttribute("aria-pressed", String(range.id === data.range));
+    control.addEventListener("click", () => loadMarketHistory(range.id));
+    controls.append(control);
+  }
+  marketHistoryResults.append(controls);
+
+  if (!data.history.length) {
+    marketHistoryStatus.textContent =
+      "No auction market history has been recorded for this range.";
+    return;
+  }
+
+  marketHistoryStatus.textContent =
+    `Estimated market value from ${data.history.length} saved snapshots.`;
+  const chart = document.createElementNS(heatmapSvgNamespace, "svg");
+  chart.setAttribute("class", "chart");
+  chart.setAttribute("viewBox", "0 0 760 220");
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", "Estimated total Auction House inventory value");
+
+  const left = 78;
+  const right = 744;
+  const top = 18;
+  const bottom = 178;
+  const values = data.history.map(point => point.estimated_value_copper);
+  const timestamps = data.history.map(
+    point => new Date(point.captured_at).getTime()
+  );
+  const minimum = values.reduce((lowest, value) => Math.min(lowest, value), Infinity);
+  const maximum = values.reduce((highest, value) => Math.max(highest, value), -Infinity);
+  const padding = Math.max((maximum - minimum) * 0.08, maximum * 0.02, 1);
+  const low = Math.max(0, minimum - padding);
+  const high = maximum + padding;
+  const firstTime = timestamps[0];
+  const lastTime = timestamps[timestamps.length - 1];
+  const timeSpan = lastTime - firstTime;
+  const ySpan = high - low;
+  const coordinates = data.history.map((point, index) => {
+    const x = timeSpan
+      ? left + ((timestamps[index] - firstTime) / timeSpan) * (right - left)
+      : (left + right) / 2;
+    const y = bottom
+      - ((point.estimated_value_copper - low) / ySpan) * (bottom - top);
+    return { x, y };
+  });
+
+  for (const [value, y] of [[high, top], [low, bottom]]) {
+    const grid = document.createElementNS(heatmapSvgNamespace, "line");
+    grid.setAttribute("x1", String(left));
+    grid.setAttribute("x2", String(right));
+    grid.setAttribute("y1", String(y));
+    grid.setAttribute("y2", String(y));
+    grid.setAttribute("class", "chart-grid");
+    chart.append(grid);
+
+    const label = document.createElementNS(heatmapSvgNamespace, "text");
+    label.setAttribute("x", "4");
+    label.setAttribute("y", String(y + 4));
+    label.setAttribute("class", "chart-label");
+    label.textContent = gold(Math.round(value));
+    chart.append(label);
+  }
+
+  appendChartTimeBoundaries(
+    chart, data.range, firstTime, lastTime, left, right, top, bottom
+  );
+
+  const line = document.createElementNS(heatmapSvgNamespace, "polyline");
+  line.setAttribute(
+    "points",
+    coordinates.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ")
+  );
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "#d7a84a");
+  line.setAttribute("stroke-width", "2.5");
+  chart.append(line);
+
+  for (const [index, point] of coordinates.entries()) {
+    const marker = document.createElementNS(heatmapSvgNamespace, "circle");
+    marker.setAttribute("cx", String(point.x));
+    marker.setAttribute("cy", String(point.y));
+    marker.setAttribute("r", "3");
+    marker.setAttribute("class", "chart-point");
+    const title = document.createElementNS(heatmapSvgNamespace, "title");
+    title.textContent =
+      `${new Date(timestamps[index]).toLocaleString()} - `
+      + `${gold(values[index])} (${data.history[index].item_count} item types)`;
+    marker.append(title);
+    chart.append(marker);
+  }
+  marketHistoryResults.append(chart);
+}
+
+async function loadMarketHistory(range = defaultHistoryRange) {
+  marketHistoryStatus.textContent = "Loading market history...";
+  try {
+    const response = await fetch(
+      `/api/market-history?range=${encodeURIComponent(range)}`
+    );
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || "Could not load market history.");
+    }
+    renderMarketHistory(data);
+  } catch (error) {
+    marketHistoryResults.replaceChildren();
+    marketHistoryStatus.textContent = error.message;
   }
 }
 
@@ -429,9 +926,14 @@ form.addEventListener("submit", async event => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Search failed.");
     render(data);
+    await loadCategoryHeatmap();
   } catch (error) {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
 });
+
+loadInsights();
+loadMarketHistory();
+loadCategoryHeatmap();
