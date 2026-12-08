@@ -25,11 +25,11 @@ class SearchRouteTests(unittest.TestCase):
                         100,
                         "Whimsyfin",
                         "Morning (06-11 UTC)",
-                        300.0,
+                        6000.0,
                         21,
                         7,
                         "Evening (18-23 UTC)",
-                        350.0,
+                        7000.0,
                         21,
                         7,
                         16.67,
@@ -197,12 +197,14 @@ class SearchRouteTests(unittest.TestCase):
         self.assertEqual(result["minimum_history_days"], 5)
         self.assertEqual(result["minimum_period_days"], 3)
         self.assertEqual(result["minimum_price_gap_percent"], 10)
+        self.assertEqual(result["minimum_item_price_copper"], 5000)
         self.assertEqual(result["patterns"][0]["item_name"], "Whimsyfin")
         self.assertEqual(result["patterns"][0]["gap_percent"], 16.67)
         query, params = _connect.return_value.statements[0]
         self.assertIn("MAX(captured_at) - MIN(captured_at)", query)
         self.assertIn("percentile_cont(0.5)", query)
-        self.assertEqual(params[-4:], (5, 5, 3, 10))
+        self.assertIn("AND cheapest.median_price > %s", query)
+        self.assertEqual(params[-5:], (5, 5, 3, 5000, 10))
 
     @patch("app.web._connect", return_value=Connection())
     @patch("app.web._settings", return_value=object())

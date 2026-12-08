@@ -82,8 +82,10 @@ sale prices.
 The home page compares hourly snapshot prices across four UTC day periods.
 It reports an item's cheapest and priciest median periods when at least five
 days of history are available, each period has observations on at least three
-days, and the median price gap is at least 10%. These patterns describe posted
-listing prices and are not guarantees of completed sales or profit.
+days, the cheaper-period median exceeds 50 silver, and the median price gap
+is at least 10%. Click a pattern to search for that item. These patterns
+describe posted listing prices and are not guarantees of completed sales or
+profit.
 
 The market value graph estimates the total value of available inventory at
 each snapshot by multiplying each item's lowest unit price by its available

@@ -39,6 +39,7 @@ HEATMAP_MIN_UNIT_PRICE_COPPER = 5_000
 INSIGHT_MIN_HISTORY_DAYS = 5
 INSIGHT_MIN_PERIOD_DAYS = 3
 INSIGHT_MIN_PRICE_GAP_PERCENT = 10
+INSIGHT_MIN_ITEM_PRICE_COPPER = HEATMAP_MIN_UNIT_PRICE_COPPER
 STATIC_PATH = Path(__file__).parent / "static"
 HTML_PATH = STATIC_PATH / "index.html"
 app = FastAPI(title="WoW Forever Auction Search")
@@ -212,6 +213,7 @@ def insights():
                       AND priciest.priciest_rank = 1
                       AND cheapest.period <> priciest.period
                       AND priciest.median_price > cheapest.median_price
+                      AND cheapest.median_price > %s
                       AND 100.0 * (priciest.median_price
                                    - cheapest.median_price)
                               / cheapest.median_price >= %s
@@ -226,6 +228,7 @@ def insights():
                         INSIGHT_MIN_HISTORY_DAYS,
                         INSIGHT_MIN_HISTORY_DAYS,
                         INSIGHT_MIN_PERIOD_DAYS,
+                        INSIGHT_MIN_ITEM_PRICE_COPPER,
                         INSIGHT_MIN_PRICE_GAP_PERCENT,
                     ),
                 )
@@ -257,6 +260,7 @@ def insights():
         "minimum_history_days": INSIGHT_MIN_HISTORY_DAYS,
         "minimum_period_days": INSIGHT_MIN_PERIOD_DAYS,
         "minimum_price_gap_percent": INSIGHT_MIN_PRICE_GAP_PERCENT,
+        "minimum_item_price_copper": INSIGHT_MIN_ITEM_PRICE_COPPER,
     }
 
 

@@ -49,7 +49,8 @@ td.price { color: #f0c768; font-variant-numeric: tabular-nums; white-space: nowr
 .insights h2 { font-size: 1.1rem; margin: 0 0 .35rem; }
 .insights > p { margin: .4rem 0; }
 .insight-list { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 1rem 0; }
-.insight-card { background: #242833; border: 1px solid #444a58; border-radius: .5rem; padding: .8rem; }
+.insight-card { background: #242833; border: 1px solid #444a58; border-radius: .5rem; cursor: pointer; padding: .8rem; }
+.insight-card:focus { outline: 2px solid #f0c768; }
 .insight-card h3 { font-size: .95rem; margin: 0 0 .5rem; }
 .insight-card p { margin: .35rem 0; }
 .insight-card .insight-summary { color: #f0c768; font-weight: 700; }

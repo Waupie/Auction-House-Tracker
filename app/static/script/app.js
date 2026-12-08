@@ -36,6 +36,24 @@ function element(tag, text, className) {
   return node;
 }
 
+function searchForItem(itemName) {
+  input.value = itemName;
+  form.requestSubmit();
+}
+
+function makeItemSearchable(node, itemName) {
+  node.setAttribute("role", "button");
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("aria-label", `Search for ${itemName}`);
+  node.addEventListener("click", () => searchForItem(itemName));
+  node.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      searchForItem(itemName);
+    }
+  });
+}
+
 function gold(copper) {
   const goldCoins = Math.floor(copper / 10000);
   const silverCoins = Math.floor((copper % 10000) / 100);
@@ -43,18 +61,24 @@ function gold(copper) {
   return `${goldCoins}g ${silverCoins}s ${copperCoins}c`;
 }
 
-function renderInsights(patterns) {
+function renderInsights(data) {
   insightsResults.replaceChildren();
+  const patterns = data.patterns;
   if (!patterns.length) {
     insightsStatus.textContent =
-      "No repeatable price patterns meet the criteria yet. At least 5 days of history are needed.";
+      `No repeatable patterns meet the criteria yet. At least `
+      + `${data.minimum_history_days} days of history and a cheaper-period `
+      + `median above ${gold(data.minimum_item_price_copper)} are required.`;
     return;
   }
 
   insightsStatus.textContent =
-    "Recurring time-of-day differences of at least 10%, ranked by price gap.";
+    `Recurring time-of-day differences of at least `
+    + `${data.minimum_price_gap_percent}%, with cheaper-period medians `
+    + `above ${gold(data.minimum_item_price_copper)}.`;
   for (const pattern of patterns) {
     const card = element("article", "", "insight-card");
+    makeItemSearchable(card, pattern.item_name);
     const title = element(
       "h3",
       `${pattern.item_name} (Item ID ${pattern.item_id})`
@@ -80,7 +104,7 @@ async function loadInsights() {
     const response = await fetch("/api/insights");
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Could not load price patterns.");
-    renderInsights(data.patterns);
+    renderInsights(data);
   } catch (error) {
     insightsResults.replaceChildren();
     insightsStatus.textContent = error.message;
@@ -187,12 +211,8 @@ function svgElement(tag, attributes = {}) {
 }
 
 function addItemTile(svg, categoryName, item, bounds, metric, minimum, maximum) {
-  const group = svgElement("g", {
-    class: "treemap-item",
-    role: "button",
-    tabindex: 0,
-    "aria-label": `Search for ${item.name}`
-  });
+  const group = svgElement("g", { class: "treemap-item" });
+  makeItemSearchable(group, item.name);
   const rect = svgElement("rect", {
     x: bounds.x + 1,
     y: bounds.y + 1,
@@ -205,17 +225,6 @@ function addItemTile(svg, categoryName, item, bounds, metric, minimum, maximum) 
     `${heatmapItemTitle(categoryName, item)}\nClick to search for this item.`;
   rect.append(title);
   group.append(rect);
-  const searchForItem = () => {
-    input.value = item.name;
-    form.requestSubmit();
-  };
-  group.addEventListener("click", searchForItem);
-  group.addEventListener("keydown", event => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      searchForItem();
-    }
-  });
 
   if (bounds.width > 62 && bounds.height > 25) {
     const label = svgElement("text", {
