@@ -58,10 +58,9 @@ class SearchRouteTests(unittest.TestCase):
                         datetime(2025, 1, 1, tzinfo=timezone.utc),
                     ),
                 ]
-            elif "estimated_value_copper" in statement:
+            elif "forever_market_value_history" in statement:
                 self.results = [
                     (
-                        15,
                         datetime(2025, 1, 1, tzinfo=timezone.utc),
                         1_234_000,
                         2,
@@ -240,7 +239,9 @@ class SearchRouteTests(unittest.TestCase):
     def test_category_heatmap_returns_categories_and_pending_lookup_count(
         self, _settings, connect
     ):
-        result = web.category_heatmap(metric="price")
+        result = web.category_heatmap(
+            metric="price", show_uncategorized=False
+        )
 
         self.assertEqual(result["metric"], "price")
         self.assertEqual(result["metric_label"], "Lowest unit price")
@@ -271,7 +272,9 @@ class SearchRouteTests(unittest.TestCase):
     def test_category_heatmap_can_include_uncategorized_items(
         self, _settings, connect
     ):
-        result = web.category_heatmap(show_uncategorized=True)
+        result = web.category_heatmap(
+            metric="price", show_uncategorized=True
+        )
 
         self.assertTrue(result["show_uncategorized"])
         _query, params = connect.return_value.statements[0]
@@ -302,9 +305,8 @@ class SearchRouteTests(unittest.TestCase):
             ],
         )
         query, params = connect.return_value.statements[0]
-        self.assertIn("SUM(", query)
-        self.assertIn("quantity_available", query)
-        self.assertIn("GROUP BY snapshot_id, captured_at", query)
+        self.assertIn("forever_market_value_history", query)
+        self.assertNotIn("SUM(", query)
         self.assertEqual(
             params,
             ("eu", 1, PVP_ALLIANCE_AUCTION_HOUSE_ID, "Alliance%", 7),

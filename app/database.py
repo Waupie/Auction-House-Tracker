@@ -118,6 +118,22 @@ def initialize_database(connection):
         )
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS forever_market_value_history (
+                snapshot_id BIGINT PRIMARY KEY
+                    REFERENCES forever_auction_snapshots (id) ON DELETE CASCADE,
+                region TEXT NOT NULL,
+                ruleset_id INTEGER NOT NULL,
+                auction_house_id INTEGER NOT NULL,
+                auction_house_name TEXT NOT NULL,
+                captured_at TIMESTAMPTZ NOT NULL,
+                estimated_value_copper NUMERIC NOT NULL
+                    CHECK (estimated_value_copper >= 0),
+                item_count BIGINT NOT NULL CHECK (item_count >= 0)
+            )
+            """
+        )
+        cursor.execute(
+            """
             CREATE INDEX IF NOT EXISTS forever_snapshots_house_time_idx
             ON forever_auction_snapshots
                 (region, ruleset_id, auction_house_id, captured_at DESC)
@@ -138,6 +154,13 @@ def initialize_database(connection):
         )
         cursor.execute(
             """
+            CREATE INDEX IF NOT EXISTS forever_market_value_history_lookup_idx
+            ON forever_market_value_history
+                (region, ruleset_id, auction_house_id, captured_at DESC)
+            """
+        )
+        cursor.execute(
+            """
             CREATE INDEX IF NOT EXISTS forever_item_category_pending_idx
             ON forever_item_categories (lookup_state, item_id)
             """
@@ -153,6 +176,7 @@ def initialize_database(connection):
         )
     connection.commit()
     backfill_price_history(connection)
+    backfill_market_value_history(connection)
 
 
 def pending_item_category_ids(connection, limit):
@@ -408,6 +432,45 @@ def backfill_price_history(connection):
         logger.info("Backfilled price history for %s saved snapshots.", processed)
 
 
+def backfill_market_value_history(connection):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT EXISTS (SELECT 1 FROM forever_market_value_history)"
+        )
+        if cursor.fetchone()[0]:
+            return
+
+        cursor.execute(
+            """
+            INSERT INTO forever_market_value_history
+                (snapshot_id, region, ruleset_id, auction_house_id,
+                 auction_house_name, captured_at, estimated_value_copper,
+                 item_count)
+            SELECT snapshots.id,
+                   snapshots.region,
+                   snapshots.ruleset_id,
+                   snapshots.auction_house_id,
+                   snapshots.auction_house_name,
+                   snapshots.captured_at,
+                   COALESCE(
+                       SUM(
+                           history.min_unit_price_copper::NUMERIC
+                           * history.quantity_available
+                       ),
+                       0
+                   ),
+                   COUNT(history.item_id)::BIGINT
+            FROM forever_auction_snapshots AS snapshots
+            LEFT JOIN forever_item_price_history AS history
+              ON history.snapshot_id = snapshots.id
+            GROUP BY snapshots.id, snapshots.region, snapshots.ruleset_id,
+                     snapshots.auction_house_id, snapshots.auction_house_name,
+                     snapshots.captured_at
+            """
+        )
+    connection.commit()
+
+
 def save_snapshot(
     connection,
     ruleset_id,
@@ -494,6 +557,25 @@ def save_snapshot(
                 """,
                 history_rows,
             )
+        cursor.execute(
+            """
+            INSERT INTO forever_market_value_history
+                (snapshot_id, region, ruleset_id, auction_house_id,
+                 auction_house_name, captured_at, estimated_value_copper,
+                 item_count)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                snapshot_id,
+                REGION,
+                ruleset_id,
+                auction_house_id,
+                auction_house_name,
+                captured_at,
+                sum(row[7] * row[9] for row in history_rows),
+                len(history_rows),
+            ),
+        )
         cursor.executemany(
             """
             INSERT INTO forever_item_categories (item_id)

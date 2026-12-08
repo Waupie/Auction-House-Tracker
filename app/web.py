@@ -437,14 +437,10 @@ def market_history(history_range: str = Query("7d", alias="range")):
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT snapshot_id,
-                           captured_at,
-                           SUM(
-                               min_unit_price_copper::NUMERIC
-                               * quantity_available
-                           ) AS estimated_value_copper,
-                           COUNT(*) AS item_count
-                    FROM forever_item_price_history
+                    SELECT captured_at,
+                           estimated_value_copper,
+                           item_count
+                    FROM forever_market_value_history
                     WHERE region = %s
                       AND ruleset_id = %s
                       AND auction_house_id = %s
@@ -461,7 +457,7 @@ def market_history(history_range: str = Query("7d", alias="range")):
                         "estimated_value_copper": int(estimated_value),
                         "item_count": int(item_count),
                     }
-                    for _snapshot_id, captured_at, estimated_value, item_count
+                    for captured_at, estimated_value, item_count
                     in cursor.fetchall()
                 ]
     except psycopg.Error as error:

@@ -15,6 +15,7 @@ from app.blizzard import (
 from app.database import (
     _item_price_history_rows,
     auction_count,
+    backfill_market_value_history,
     backfill_price_history,
     normalized_listing_rows,
     pending_item_category_ids,
@@ -365,10 +366,77 @@ class SnapshotPersistenceTests(unittest.TestCase):
             connection.fake_cursor.batches[2][0],
         )
         self.assertIn(
-            "SET price_history_recorded = TRUE",
+            "INSERT INTO forever_market_value_history",
             connection.fake_cursor.statements[2][0],
         )
+        self.assertEqual(
+            connection.fake_cursor.statements[2][1],
+            (
+                15,
+                "eu",
+                1,
+                8,
+                "Alliance",
+                datetime(2025, 1, 1, tzinfo=timezone.utc),
+                900,
+                1,
+            ),
+        )
+        self.assertIn(
+            "SET price_history_recorded = TRUE",
+            connection.fake_cursor.statements[3][0],
+        )
         self.assertEqual(connection.commits, 1)
+
+
+class MarketValueBackfillTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self, has_summaries):
+            self.has_summaries = has_summaries
+            self.statements = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement, _params=None):
+            self.statements.append(statement)
+
+        def fetchone(self):
+            return (self.has_summaries,)
+
+    class Connection:
+        def __init__(self, has_summaries):
+            self.fake_cursor = MarketValueBackfillTests.Cursor(has_summaries)
+            self.commits = 0
+
+        def cursor(self):
+            return self.fake_cursor
+
+        def commit(self):
+            self.commits += 1
+
+    def test_backfills_market_summaries_once_from_item_history(self):
+        connection = self.Connection(has_summaries=False)
+
+        backfill_market_value_history(connection)
+
+        self.assertEqual(len(connection.fake_cursor.statements), 2)
+        insert = connection.fake_cursor.statements[1]
+        self.assertIn("INSERT INTO forever_market_value_history", insert)
+        self.assertIn("LEFT JOIN forever_item_price_history", insert)
+        self.assertIn("history.quantity_available", insert)
+        self.assertEqual(connection.commits, 1)
+
+    def test_skips_backfill_when_market_summaries_exist(self):
+        connection = self.Connection(has_summaries=True)
+
+        backfill_market_value_history(connection)
+
+        self.assertEqual(len(connection.fake_cursor.statements), 1)
+        self.assertEqual(connection.commits, 0)
 
 
 class ItemCategoryPersistenceTests(unittest.TestCase):

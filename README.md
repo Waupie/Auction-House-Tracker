@@ -87,7 +87,10 @@ listing prices and are not guarantees of completed sales or profit.
 
 The market value graph estimates the total value of available inventory at
 each snapshot by multiplying each item's lowest unit price by its available
-quantity. It offers the same rolling time ranges as item price history.
+quantity. The summary is saved with each snapshot and backfilled once from
+existing item history; graph requests read these per-snapshot totals rather
+than aggregating every item row. It offers the same rolling time ranges as
+item price history.
 
 The category heatmap is a treemap of the latest saved Alliance snapshot,
 grouped by Blizzard item subclass (for example, Cloth or Cooking). Rectangle
